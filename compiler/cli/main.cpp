@@ -12,15 +12,81 @@
 #include <fstream>
 #include <iostream>
 #include <sstream>
+#include <streambuf>
 #include <string>
 #include <unordered_set>
 #include <vector>
 
-#ifndef _WIN32
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <io.h>
+#include <windows.h>
+#else
 #include <unistd.h>
 #endif
 
 namespace {
+
+#ifdef _WIN32
+class WinConsoleUtf8Buf final : public std::streambuf {
+public:
+    explicit WinConsoleUtf8Buf(HANDLE hConsole) : handle_(hConsole) {}
+
+protected:
+    int_type underflow() override {
+        if (gptr() < egptr()) {
+            return traits_type::to_int_type(*gptr());
+        }
+        if (handle_ == INVALID_HANDLE_VALUE) {
+            return traits_type::eof();
+        }
+
+        wchar_t wbuf[2048];
+        DWORD wread = 0;
+        if (!ReadConsoleW(handle_, wbuf, static_cast<DWORD>(sizeof(wbuf) / sizeof(wbuf[0])), &wread, nullptr) ||
+            wread == 0 || (wread == 1 && wbuf[0] == L'\x1a')) {
+            return traits_type::eof();
+        }
+
+        int utf8Len = WideCharToMultiByte(CP_UTF8, 0, wbuf, static_cast<int>(wread), nullptr, 0, nullptr, nullptr);
+        if (utf8Len <= 0) {
+            return traits_type::eof();
+        }
+
+        std::string raw(static_cast<size_t>(utf8Len), '\0');
+        WideCharToMultiByte(CP_UTF8, 0, wbuf, static_cast<int>(wread), &raw[0], utf8Len, nullptr, nullptr);
+
+        buffer_.clear();
+        buffer_.reserve(raw.size());
+        for (size_t i = 0; i < raw.size(); ++i) {
+            if (raw[i] == '\r' && (i + 1 >= raw.size() || raw[i + 1] == '\n')) {
+                continue;
+            }
+            buffer_.push_back(raw[i]);
+        }
+        if (buffer_.empty()) {
+            return traits_type::eof();
+        }
+
+        setg(buffer_.data(), buffer_.data(), buffer_.data() + buffer_.size());
+        return traits_type::to_int_type(*gptr());
+    }
+
+private:
+    HANDLE handle_ = INVALID_HANDLE_VALUE;
+    std::string buffer_;
+};
+
+void enableWindowsUtf8Console() {
+    SetConsoleOutputCP(CP_UTF8);
+    SetConsoleCP(CP_UTF8);
+}
+#endif
 
 std::string jsonEscape(const std::string& s) {
     std::string out;
@@ -182,6 +248,9 @@ private:
 } // namespace
 
 int main(int argc, char** argv) {
+#ifdef _WIN32
+    enableWindowsUtf8Console();
+#endif
     if (argc < 2) {
         printHelp();
         return 0;
@@ -254,6 +323,18 @@ int main(int argc, char** argv) {
     uint64_t stepsExecuted = 0;
     bool success = false;
 
+    std::istream* cliInput = &std::cin;
+#ifdef _WIN32
+    HANDLE hStdIn = GetStdHandle(STD_INPUT_HANDLE);
+    DWORD consoleMode = 0;
+    WinConsoleUtf8Buf winConsoleBuf(hStdIn);
+    std::istream winConsoleInput(&winConsoleBuf);
+    if (!flagInteractiveIde && _isatty(_fileno(stdin)) &&
+        hStdIn != INVALID_HANDLE_VALUE && GetConsoleMode(hStdIn, &consoleMode)) {
+        cliInput = &winConsoleInput;
+    }
+#endif
+
     // Direct execution of precompiled .bosb bytecode binary
     if (cmd == "pokreni" && bos::BytecodeFormat::isBytecodeFile(inputPath)) {
         bos::BytecodeModule module;
@@ -264,7 +345,7 @@ int main(int argc, char** argv) {
             if (flagIr || flagJson) irText = module.disassemble();
             std::ostringstream outBuf;
             bos::VMOptions vmOpts;
-            vmOpts.input = &std::cin;
+            vmOpts.input = cliInput;
             vmOpts.output = flagJson ? static_cast<std::ostream*>(&outBuf) : static_cast<std::ostream*>(&std::cout);
             vmOpts.inputWaitNotify = flagInteractiveIde ? &std::cerr : nullptr;
             vmOpts.sandboxDir = sandboxDir;
@@ -349,7 +430,7 @@ int main(int argc, char** argv) {
                     } else if (cmd == "pokreni") {
                         std::ostringstream outBuf;
                         bos::VMOptions vmOpts;
-                        vmOpts.input = &std::cin;
+                        vmOpts.input = cliInput;
                         vmOpts.output = flagJson ? static_cast<std::ostream*>(&outBuf) : static_cast<std::ostream*>(&std::cout);
                         vmOpts.inputWaitNotify = flagInteractiveIde ? &std::cerr : nullptr;
                         vmOpts.sandboxDir = sandboxDir;
