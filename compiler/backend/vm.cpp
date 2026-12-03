@@ -1,10 +1,77 @@
 #include "backend/vm.hpp"
 #include "lexer/lexer.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <sstream>
+#include <stdexcept>
 
 namespace bos {
+
+namespace {
+
+const char* valueTypeLabel(const Value& v) {
+    switch (v.kind) {
+        case ValueKind::Prazno: return "prazno";
+        case ValueKind::Cijeli: return "cijeli";
+        case ValueKind::VelikiCijeli: return "veliki_cijeli";
+        case ValueKind::Decimalni: return "decimalni";
+        case ValueKind::DugiDecimalni: return "dugi_decimalni";
+        case ValueKind::Logicki: return "logički";
+        case ValueKind::Znak: return "znak";
+        case ValueKind::Tekst: return "tekst";
+        case ValueKind::Niz: return "niz";
+        case ValueKind::Lista: return "lista";
+        case ValueKind::Rjecnik: return "rječnik";
+        case ValueKind::Objekt: return v.objVal ? v.objVal->typeName.c_str() : "objekt";
+        case ValueKind::Greska: return "Greska";
+        case ValueKind::Datoteka: return "Datoteka";
+        case ValueKind::Modul: return "modul";
+    }
+    return "prazno";
+}
+
+std::string trimAsciiSpaces(const std::string& s) {
+    size_t start = s.find_first_not_of(" \t\r\n");
+    if (start == std::string::npos) return "";
+    size_t end = s.find_last_not_of(" \t\r\n");
+    return s.substr(start, end - start + 1);
+}
+
+int compareNumericOrCharValues(const Value& a, const Value& b) {
+    if (a.kind == ValueKind::Tekst && b.kind == ValueKind::Tekst) {
+        if (a.strVal < b.strVal) return -1;
+        if (a.strVal > b.strVal) return 1;
+        return 0;
+    }
+    if (a.kind == ValueKind::Znak && b.kind == ValueKind::Znak) {
+        if (a.charVal < b.charVal) return -1;
+        if (a.charVal > b.charVal) return 1;
+        return 0;
+    }
+    if (a.kind == ValueKind::DugiDecimalni || b.kind == ValueKind::DugiDecimalni) {
+        long double la = a.asLongDouble();
+        long double lb = b.asLongDouble();
+        if (la < lb) return -1;
+        if (la > lb) return 1;
+        return 0;
+    }
+    if (a.kind == ValueKind::Decimalni || b.kind == ValueKind::Decimalni) {
+        double da = a.asNumber();
+        double db = b.asNumber();
+        if (da < db) return -1;
+        if (da > db) return 1;
+        return 0;
+    }
+    if (a.kind == ValueKind::VelikiCijeli || b.kind == ValueKind::VelikiCijeli) {
+        return a.asBigInt().compare(b.asBigInt());
+    }
+    if (a.intVal < b.intVal) return -1;
+    if (a.intVal > b.intVal) return 1;
+    return 0;
+}
+
+} // namespace
 
 VirtualMachine::VirtualMachine(const VMOptions& options)
     : options_(options), stdlib_(options.sandboxDir) {}
@@ -13,7 +80,9 @@ Value VirtualMachine::constantToValue(const Constant& c) const {
     switch (c.kind) {
         case ConstKind::Prazno: return Value::prazno();
         case ConstKind::Cijeli: return Value::cijeli(c.intVal);
+        case ConstKind::VelikiCijeli: return Value::velikiCijeli(BigInt::fromStringOrZero(c.strVal));
         case ConstKind::Decimalni: return Value::decimalni(c.floatVal);
+        case ConstKind::DugiDecimalni: return Value::dugiDecimalni(c.longFloatVal);
         case ConstKind::Logicki: return Value::logicki(c.boolVal);
         case ConstKind::Znak: return Value::znak(c.charVal);
         case ConstKind::Tekst: return Value::tekst(c.strVal);
@@ -31,6 +100,8 @@ Value VirtualMachine::defaultValueForTag(uint8_t tag) const {
         case 6: return Value::niz();
         case 7: return Value::lista();
         case 8: return Value::rjecnik();
+        case 9: return Value::velikiCijeli(BigInt(0));
+        case 10: return Value::dugiDecimalni(0.0L);
         default: return Value::prazno();
     }
 }
@@ -62,6 +133,65 @@ bool VirtualMachine::dispatchException(const Value& errVal,
     return true;
 }
 
+DebugSnapshot VirtualMachine::buildDebugSnapshot(const BytecodeModule& module,
+                                                 const std::vector<CallFrame>& frames,
+                                                 int32_t currentLine) const {
+    DebugSnapshot snap;
+    snap.line = currentLine;
+
+    for (size_t i = frames.size(); i > 0; --i) {
+        const CallFrame& fr = frames[i - 1];
+        const FunctionIR& f = module.functions[fr.funcIndex];
+        DebugFrameInfo info;
+        info.functionName = f.ownerClass.empty() ? f.name : (f.ownerClass + "::" + f.name);
+        if (i == frames.size()) {
+            info.line = currentLine;
+        } else if (fr.ip > 0 && fr.ip - 1 < f.code.size()) {
+            info.line = f.code[fr.ip - 1].line;
+        }
+        snap.callStack.push_back(std::move(info));
+    }
+
+    for (size_t i = 0; i < module.globalNames.size() && i < globals_.size(); ++i) {
+        if (globals_[i].kind == ValueKind::Modul) continue;
+        DebugVarInfo dv;
+        dv.name = module.globalNames[i];
+        dv.type = valueTypeLabel(globals_[i]);
+        dv.value = globals_[i].toString();
+        snap.globals.push_back(std::move(dv));
+    }
+
+    if (!frames.empty()) {
+        const CallFrame& top = frames.back();
+        const FunctionIR& topFn = module.functions[top.funcIndex];
+        if (top.self.kind == ValueKind::Objekt && top.self.objVal) {
+            std::vector<std::string> fieldNames;
+            fieldNames.reserve(top.self.objVal->fields.size());
+            for (const auto& kv : top.self.objVal->fields) fieldNames.push_back(kv.first);
+            std::sort(fieldNames.begin(), fieldNames.end());
+            for (const auto& fname : fieldNames) {
+                const Value& fv = top.self.objVal->fields.at(fname);
+                snap.locals.push_back(DebugVarInfo{
+                    "ovaj." + fname,
+                    valueTypeLabel(fv),
+                    fv.toString()
+                });
+            }
+        }
+        for (size_t i = 0; i < top.locals.size(); ++i) {
+            std::string lname = i < topFn.localNames.size() ? topFn.localNames[i] : ("_l" + std::to_string(i));
+            if (lname.empty() || lname[0] == '$') continue;
+            snap.locals.push_back(DebugVarInfo{
+                lname,
+                valueTypeLabel(top.locals[i]),
+                top.locals[i].toString()
+            });
+        }
+    }
+
+    return snap;
+}
+
 VMResult VirtualMachine::execute(const BytecodeModule& module, DiagnosticEngine& diagnostics) {
     VMResult result;
     if (module.functions.empty()) {
@@ -81,6 +211,9 @@ VMResult VirtualMachine::execute(const BytecodeModule& module, DiagnosticEngine&
     frames.push_back(std::move(mainFrame));
 
     uint64_t steps = 0;
+    std::unordered_set<int32_t> breakpoints = options_.initialBreakpoints;
+    bool stepPending = (options_.debugger != nullptr) && options_.stopOnEntry;
+    size_t stepMaxDepth = 1;
 
     while (!frames.empty()) {
         CallFrame& frame = frames.back();
@@ -101,6 +234,31 @@ VMResult VirtualMachine::execute(const BytecodeModule& module, DiagnosticEngine&
                                SourceLocation{module.filename, result.errorLine, 1},
                                result.runtimeError, "R999");
             return result;
+        }
+
+        int32_t nextLine = fn.code[frame.ip].line;
+        if (options_.debugger != nullptr && nextLine > 0) {
+            bool isLineEntry = (nextLine != frame.lastInstrLine || frame.ip <= frame.lastInstrIp);
+            frame.lastInstrLine = nextLine;
+            frame.lastInstrIp = frame.ip;
+            if (isLineEntry) {
+                bool hitBp = breakpoints.find(nextLine) != breakpoints.end();
+                bool hitStep = stepPending && (frames.size() <= stepMaxDepth);
+                if (hitBp || hitStep) {
+                    stepPending = false;
+                    DebugSnapshot snap = buildDebugSnapshot(module, frames, nextLine);
+                    DebugAction action = options_.debugger->onPause(snap, breakpoints);
+                    if (action == DebugAction::Stop) {
+                        result.ok = true;
+                        result.stepsExecuted = steps - 1;
+                        return result;
+                    }
+                    if (action == DebugAction::StepOver) {
+                        stepPending = true;
+                        stepMaxDepth = frames.size();
+                    }
+                }
+            }
         }
 
         const Instruction& ins = fn.code[frame.ip++];
@@ -150,10 +308,14 @@ VMResult VirtualMachine::execute(const BytecodeModule& module, DiagnosticEngine&
                     Value a = pop();
                     if (a.kind == ValueKind::Tekst || b.kind == ValueKind::Tekst) {
                         stack_.push_back(Value::tekst(a.toString() + b.toString()));
-                    } else if (a.kind == ValueKind::Cijeli && b.kind == ValueKind::Cijeli) {
-                        stack_.push_back(Value::cijeli(a.intVal + b.intVal));
-                    } else {
+                    } else if (a.kind == ValueKind::DugiDecimalni || b.kind == ValueKind::DugiDecimalni) {
+                        stack_.push_back(Value::dugiDecimalni(a.asLongDouble() + b.asLongDouble()));
+                    } else if (a.kind == ValueKind::Decimalni || b.kind == ValueKind::Decimalni) {
                         stack_.push_back(Value::decimalni(a.asNumber() + b.asNumber()));
+                    } else if (a.kind == ValueKind::VelikiCijeli || b.kind == ValueKind::VelikiCijeli) {
+                        stack_.push_back(Value::velikiCijeli(a.asBigInt() + b.asBigInt()));
+                    } else {
+                        stack_.push_back(Value::cijeli(a.intVal + b.intVal));
                     }
                     break;
                 }
@@ -161,10 +323,14 @@ VMResult VirtualMachine::execute(const BytecodeModule& module, DiagnosticEngine&
                 case OpCode::SUB: {
                     Value b = pop();
                     Value a = pop();
-                    if (a.kind == ValueKind::Cijeli && b.kind == ValueKind::Cijeli) {
-                        stack_.push_back(Value::cijeli(a.intVal - b.intVal));
-                    } else {
+                    if (a.kind == ValueKind::DugiDecimalni || b.kind == ValueKind::DugiDecimalni) {
+                        stack_.push_back(Value::dugiDecimalni(a.asLongDouble() - b.asLongDouble()));
+                    } else if (a.kind == ValueKind::Decimalni || b.kind == ValueKind::Decimalni) {
                         stack_.push_back(Value::decimalni(a.asNumber() - b.asNumber()));
+                    } else if (a.kind == ValueKind::VelikiCijeli || b.kind == ValueKind::VelikiCijeli) {
+                        stack_.push_back(Value::velikiCijeli(a.asBigInt() - b.asBigInt()));
+                    } else {
+                        stack_.push_back(Value::cijeli(a.intVal - b.intVal));
                     }
                     break;
                 }
@@ -172,10 +338,14 @@ VMResult VirtualMachine::execute(const BytecodeModule& module, DiagnosticEngine&
                 case OpCode::MUL: {
                     Value b = pop();
                     Value a = pop();
-                    if (a.kind == ValueKind::Cijeli && b.kind == ValueKind::Cijeli) {
-                        stack_.push_back(Value::cijeli(a.intVal * b.intVal));
-                    } else {
+                    if (a.kind == ValueKind::DugiDecimalni || b.kind == ValueKind::DugiDecimalni) {
+                        stack_.push_back(Value::dugiDecimalni(a.asLongDouble() * b.asLongDouble()));
+                    } else if (a.kind == ValueKind::Decimalni || b.kind == ValueKind::Decimalni) {
                         stack_.push_back(Value::decimalni(a.asNumber() * b.asNumber()));
+                    } else if (a.kind == ValueKind::VelikiCijeli || b.kind == ValueKind::VelikiCijeli) {
+                        stack_.push_back(Value::velikiCijeli(a.asBigInt() * b.asBigInt()));
+                    } else {
+                        stack_.push_back(Value::cijeli(a.intVal * b.intVal));
                     }
                     break;
                 }
@@ -183,17 +353,29 @@ VMResult VirtualMachine::execute(const BytecodeModule& module, DiagnosticEngine&
                 case OpCode::DIV: {
                     Value b = pop();
                     Value a = pop();
-                    if (a.kind == ValueKind::Cijeli && b.kind == ValueKind::Cijeli) {
-                        if (b.intVal == 0) {
+                    if (a.kind == ValueKind::DugiDecimalni || b.kind == ValueKind::DugiDecimalni) {
+                        long double denom = b.asLongDouble();
+                        if (denom == 0.0L) {
                             throw BosRuntimeException("Dijeljenje sa nulom nije dozvoljeno.", 101);
                         }
-                        stack_.push_back(Value::cijeli(a.intVal / b.intVal));
-                    } else {
+                        stack_.push_back(Value::dugiDecimalni(a.asLongDouble() / denom));
+                    } else if (a.kind == ValueKind::Decimalni || b.kind == ValueKind::Decimalni) {
                         double denom = b.asNumber();
                         if (denom == 0.0) {
                             throw BosRuntimeException("Dijeljenje sa nulom nije dozvoljeno.", 101);
                         }
                         stack_.push_back(Value::decimalni(a.asNumber() / denom));
+                    } else if (a.kind == ValueKind::VelikiCijeli || b.kind == ValueKind::VelikiCijeli) {
+                        BigInt denom = b.asBigInt();
+                        if (denom.isZero()) {
+                            throw BosRuntimeException("Dijeljenje sa nulom nije dozvoljeno.", 101);
+                        }
+                        stack_.push_back(Value::velikiCijeli(a.asBigInt() / denom));
+                    } else {
+                        if (b.intVal == 0) {
+                            throw BosRuntimeException("Dijeljenje sa nulom nije dozvoljeno.", 101);
+                        }
+                        stack_.push_back(Value::cijeli(a.intVal / b.intVal));
                     }
                     break;
                 }
@@ -201,16 +383,26 @@ VMResult VirtualMachine::execute(const BytecodeModule& module, DiagnosticEngine&
                 case OpCode::MOD: {
                     Value b = pop();
                     Value a = pop();
-                    if (b.intVal == 0) {
-                        throw BosRuntimeException("Dijeljenje sa nulom (ostatak '%') nije dozvoljeno.", 102);
+                    if (a.kind == ValueKind::VelikiCijeli || b.kind == ValueKind::VelikiCijeli) {
+                        BigInt denom = b.asBigInt();
+                        if (denom.isZero()) {
+                            throw BosRuntimeException("Dijeljenje sa nulom (ostatak '%') nije dozvoljeno.", 102);
+                        }
+                        stack_.push_back(Value::velikiCijeli(a.asBigInt() % denom));
+                    } else {
+                        if (b.intVal == 0) {
+                            throw BosRuntimeException("Dijeljenje sa nulom (ostatak '%') nije dozvoljeno.", 102);
+                        }
+                        stack_.push_back(Value::cijeli(a.intVal % b.intVal));
                     }
-                    stack_.push_back(Value::cijeli(a.intVal % b.intVal));
                     break;
                 }
 
                 case OpCode::NEG: {
                     Value a = pop();
                     if (a.kind == ValueKind::Cijeli) stack_.push_back(Value::cijeli(-a.intVal));
+                    else if (a.kind == ValueKind::VelikiCijeli) stack_.push_back(Value::velikiCijeli(-a.bigIntVal));
+                    else if (a.kind == ValueKind::DugiDecimalni) stack_.push_back(Value::dugiDecimalni(-a.longFloatVal));
                     else stack_.push_back(Value::decimalni(-a.asNumber()));
                     break;
                 }
@@ -218,6 +410,120 @@ VMResult VirtualMachine::execute(const BytecodeModule& module, DiagnosticEngine&
                 case OpCode::NOT: {
                     Value a = pop();
                     stack_.push_back(Value::logicki(!a.boolVal));
+                    break;
+                }
+
+                case OpCode::CAST: {
+                    Value v = pop();
+                    switch (ins.a) {
+                        case 1: { // cijeli
+                            if (v.kind == ValueKind::Cijeli) {
+                                stack_.push_back(v);
+                            } else if (v.kind == ValueKind::VelikiCijeli) {
+                                int64_t out = 0;
+                                if (!v.bigIntVal.fitsInInt64(out)) {
+                                    throw BosRuntimeException("Vrijednost '" + v.bigIntVal.toString() + "' je izvan opsega tipa 'cijeli'.", 112);
+                                }
+                                stack_.push_back(Value::cijeli(out));
+                            } else if (v.kind == ValueKind::Decimalni) {
+                                stack_.push_back(Value::cijeli(static_cast<int64_t>(v.floatVal)));
+                            } else if (v.kind == ValueKind::DugiDecimalni) {
+                                stack_.push_back(Value::cijeli(static_cast<int64_t>(v.longFloatVal)));
+                            } else if (v.kind == ValueKind::Logicki) {
+                                stack_.push_back(Value::cijeli(v.boolVal ? 1 : 0));
+                            } else if (v.kind == ValueKind::Znak) {
+                                stack_.push_back(Value::cijeli(static_cast<int64_t>(v.charVal)));
+                            } else if (v.kind == ValueKind::Tekst) {
+                                std::string t = trimAsciiSpaces(v.strVal);
+                                if (t.empty()) throw BosRuntimeException("Neispravan tekst za konverziju u 'cijeli': ''.", 112);
+                                try {
+                                    size_t consumed = 0;
+                                    int64_t iv = std::stoll(t, &consumed);
+                                    if (consumed != t.size()) throw std::invalid_argument("trailing");
+                                    stack_.push_back(Value::cijeli(iv));
+                                } catch (...) {
+                                    throw BosRuntimeException("Neispravan tekst za konverziju u 'cijeli': '" + v.strVal + "'.", 112);
+                                }
+                            } else {
+                                throw BosRuntimeException("Konverzija u 'cijeli' nije podržana za ovaj tip.", 112);
+                            }
+                            break;
+                        }
+                        case 2: { // decimalni
+                            if (v.isNumeric()) {
+                                stack_.push_back(Value::decimalni(v.asNumber()));
+                            } else if (v.kind == ValueKind::Logicki) {
+                                stack_.push_back(Value::decimalni(v.boolVal ? 1.0 : 0.0));
+                            } else if (v.kind == ValueKind::Znak) {
+                                stack_.push_back(Value::decimalni(static_cast<double>(v.charVal)));
+                            } else if (v.kind == ValueKind::Tekst) {
+                                std::string t = trimAsciiSpaces(v.strVal);
+                                if (t.empty()) throw BosRuntimeException("Neispravan tekst za konverziju u 'decimalni': ''.", 112);
+                                try {
+                                    size_t consumed = 0;
+                                    double dv = std::stod(t, &consumed);
+                                    if (consumed != t.size()) throw std::invalid_argument("trailing");
+                                    stack_.push_back(Value::decimalni(dv));
+                                } catch (...) {
+                                    throw BosRuntimeException("Neispravan tekst za konverziju u 'decimalni': '" + v.strVal + "'.", 112);
+                                }
+                            } else {
+                                throw BosRuntimeException("Konverzija u 'decimalni' nije podržana za ovaj tip.", 112);
+                            }
+                            break;
+                        }
+                        case 3: { // veliki_cijeli
+                            if (v.kind == ValueKind::VelikiCijeli) {
+                                stack_.push_back(v);
+                            } else if (v.isNumeric()) {
+                                stack_.push_back(Value::velikiCijeli(v.asBigInt()));
+                            } else if (v.kind == ValueKind::Logicki) {
+                                stack_.push_back(Value::velikiCijeli(BigInt(v.boolVal ? 1 : 0)));
+                            } else if (v.kind == ValueKind::Znak) {
+                                stack_.push_back(Value::velikiCijeli(BigInt(static_cast<int64_t>(v.charVal))));
+                            } else if (v.kind == ValueKind::Tekst) {
+                                std::string t = trimAsciiSpaces(v.strVal);
+                                bool ok = false;
+                                BigInt bi = BigInt::fromString(t, ok);
+                                if (!ok) {
+                                    throw BosRuntimeException("Neispravan tekst za konverziju u 'veliki_cijeli': '" + v.strVal + "'.", 112);
+                                }
+                                stack_.push_back(Value::velikiCijeli(std::move(bi)));
+                            } else {
+                                throw BosRuntimeException("Konverzija u 'veliki_cijeli' nije podržana za ovaj tip.", 112);
+                            }
+                            break;
+                        }
+                        case 4: { // dugi_decimalni
+                            if (v.isNumeric()) {
+                                stack_.push_back(Value::dugiDecimalni(v.asLongDouble()));
+                            } else if (v.kind == ValueKind::Logicki) {
+                                stack_.push_back(Value::dugiDecimalni(v.boolVal ? 1.0L : 0.0L));
+                            } else if (v.kind == ValueKind::Znak) {
+                                stack_.push_back(Value::dugiDecimalni(static_cast<long double>(v.charVal)));
+                            } else if (v.kind == ValueKind::Tekst) {
+                                std::string t = trimAsciiSpaces(v.strVal);
+                                if (t.empty()) throw BosRuntimeException("Neispravan tekst za konverziju u 'dugi_decimalni': ''.", 112);
+                                try {
+                                    size_t consumed = 0;
+                                    long double ldv = std::stold(t, &consumed);
+                                    if (consumed != t.size()) throw std::invalid_argument("trailing");
+                                    stack_.push_back(Value::dugiDecimalni(ldv));
+                                } catch (...) {
+                                    throw BosRuntimeException("Neispravan tekst za konverziju u 'dugi_decimalni': '" + v.strVal + "'.", 112);
+                                }
+                            } else {
+                                throw BosRuntimeException("Konverzija u 'dugi_decimalni' nije podržana za ovaj tip.", 112);
+                            }
+                            break;
+                        }
+                        case 5: // tekst
+                            stack_.push_back(Value::tekst(v.toString()));
+                            break;
+                        default:
+                            stack_.push_back(std::move(v));
+                            break;
+                    }
                     break;
                 }
 
@@ -238,44 +544,28 @@ VMResult VirtualMachine::execute(const BytecodeModule& module, DiagnosticEngine&
                 case OpCode::LT: {
                     Value b = pop();
                     Value a = pop();
-                    bool res = false;
-                    if (a.kind == ValueKind::Tekst && b.kind == ValueKind::Tekst) res = a.strVal < b.strVal;
-                    else if (a.kind == ValueKind::Znak && b.kind == ValueKind::Znak) res = a.charVal < b.charVal;
-                    else res = a.asNumber() < b.asNumber();
-                    stack_.push_back(Value::logicki(res));
+                    stack_.push_back(Value::logicki(compareNumericOrCharValues(a, b) < 0));
                     break;
                 }
 
                 case OpCode::LTE: {
                     Value b = pop();
                     Value a = pop();
-                    bool res = false;
-                    if (a.kind == ValueKind::Tekst && b.kind == ValueKind::Tekst) res = a.strVal <= b.strVal;
-                    else if (a.kind == ValueKind::Znak && b.kind == ValueKind::Znak) res = a.charVal <= b.charVal;
-                    else res = a.asNumber() <= b.asNumber();
-                    stack_.push_back(Value::logicki(res));
+                    stack_.push_back(Value::logicki(compareNumericOrCharValues(a, b) <= 0));
                     break;
                 }
 
                 case OpCode::GT: {
                     Value b = pop();
                     Value a = pop();
-                    bool res = false;
-                    if (a.kind == ValueKind::Tekst && b.kind == ValueKind::Tekst) res = a.strVal > b.strVal;
-                    else if (a.kind == ValueKind::Znak && b.kind == ValueKind::Znak) res = a.charVal > b.charVal;
-                    else res = a.asNumber() > b.asNumber();
-                    stack_.push_back(Value::logicki(res));
+                    stack_.push_back(Value::logicki(compareNumericOrCharValues(a, b) > 0));
                     break;
                 }
 
                 case OpCode::GTE: {
                     Value b = pop();
                     Value a = pop();
-                    bool res = false;
-                    if (a.kind == ValueKind::Tekst && b.kind == ValueKind::Tekst) res = a.strVal >= b.strVal;
-                    else if (a.kind == ValueKind::Znak && b.kind == ValueKind::Znak) res = a.charVal >= b.charVal;
-                    else res = a.asNumber() >= b.asNumber();
-                    stack_.push_back(Value::logicki(res));
+                    stack_.push_back(Value::logicki(compareNumericOrCharValues(a, b) >= 0));
                     break;
                 }
 
@@ -565,20 +855,44 @@ VMResult VirtualMachine::execute(const BytecodeModule& module, DiagnosticEngine&
                     Value val = pop();
                     if (options_.output) {
                         (*options_.output) << val.toString() << "\n";
+                        options_.output->flush();
                     }
                     break;
                 }
 
                 case OpCode::INPUT: {
+                    if (options_.inputWaitNotify) {
+                        (*options_.inputWaitNotify) << "@@BOS_WAIT_INPUT@@" << ins.a << "\n";
+                        options_.inputWaitNotify->flush();
+                    }
                     std::string line;
+                    bool hasLine = false;
                     if (options_.input && std::getline(*options_.input, line)) {
+                        hasLine = true;
                         if (!line.empty() && line.back() == '\r') line.pop_back();
                     }
+                    auto trimSpaces = [](const std::string& s) -> std::string {
+                        size_t start = s.find_first_not_of(" \t\r");
+                        if (start == std::string::npos) return "";
+                        size_t end = s.find_last_not_of(" \t\r");
+                        return s.substr(start, end - start + 1);
+                    };
                     switch (ins.a) {
                         case 1: { // cijeli
+                            std::string trimmed = trimSpaces(line);
+                            if (!hasLine || trimmed.empty()) {
+                                throw BosRuntimeException(
+                                    !hasLine
+                                        ? "Nedostaje ulaz (stdin je prazan ili nema dovoljno linija) za tip 'cijeli'."
+                                        : "Neispravan unos za tip 'cijeli': ''.",
+                                    111);
+                            }
                             try {
                                 size_t consumed = 0;
-                                int64_t v = std::stoll(line, &consumed);
+                                int64_t v = std::stoll(trimmed, &consumed);
+                                if (consumed != trimmed.size()) {
+                                    throw std::invalid_argument("trailing");
+                                }
                                 stack_.push_back(Value::cijeli(v));
                             } catch (...) {
                                 throw BosRuntimeException("Neispravan unos za tip 'cijeli': '" + line + "'.", 111);
@@ -586,8 +900,20 @@ VMResult VirtualMachine::execute(const BytecodeModule& module, DiagnosticEngine&
                             break;
                         }
                         case 2: { // decimalni
+                            std::string trimmed = trimSpaces(line);
+                            if (!hasLine || trimmed.empty()) {
+                                throw BosRuntimeException(
+                                    !hasLine
+                                        ? "Nedostaje ulaz (stdin je prazan ili nema dovoljno linija) za tip 'decimalni'."
+                                        : "Neispravan unos za tip 'decimalni': ''.",
+                                    111);
+                            }
                             try {
-                                double v = std::stod(line);
+                                size_t consumed = 0;
+                                double v = std::stod(trimmed, &consumed);
+                                if (consumed != trimmed.size()) {
+                                    throw std::invalid_argument("trailing");
+                                }
                                 stack_.push_back(Value::decimalni(v));
                             } catch (...) {
                                 throw BosRuntimeException("Neispravan unos za tip 'decimalni': '" + line + "'.", 111);
@@ -595,9 +921,15 @@ VMResult VirtualMachine::execute(const BytecodeModule& module, DiagnosticEngine&
                             break;
                         }
                         case 3: { // logički
-                            if (line == "tačno" || line == "tacno" || line == "true" || line == "1") {
+                            std::string trimmed = trimSpaces(line);
+                            if (!hasLine) {
+                                throw BosRuntimeException(
+                                    "Nedostaje ulaz (stdin je prazan ili nema dovoljno linija) za tip 'logički'.",
+                                    111);
+                            }
+                            if (trimmed == "tačno" || trimmed == "tacno" || trimmed == "true" || trimmed == "1") {
                                 stack_.push_back(Value::logicki(true));
-                            } else if (line == "netačno" || line == "netacno" || line == "false" || line == "0") {
+                            } else if (trimmed == "netačno" || trimmed == "netacno" || trimmed == "false" || trimmed == "0") {
                                 stack_.push_back(Value::logicki(false));
                             } else {
                                 throw BosRuntimeException("Neispravan unos za tip 'logički': '" + line + "'.", 111);
@@ -609,6 +941,44 @@ VMResult VirtualMachine::execute(const BytecodeModule& module, DiagnosticEngine&
                             size_t len = 1;
                             if (!line.empty()) Lexer::decodeUtf8(line, 0, cp, len);
                             stack_.push_back(Value::znak(cp));
+                            break;
+                        }
+                        case 5: { // veliki_cijeli
+                            std::string trimmed = trimSpaces(line);
+                            if (!hasLine || trimmed.empty()) {
+                                throw BosRuntimeException(
+                                    !hasLine
+                                        ? "Nedostaje ulaz (stdin je prazan ili nema dovoljno linija) za tip 'veliki_cijeli'."
+                                        : "Neispravan unos za tip 'veliki_cijeli': ''.",
+                                    111);
+                            }
+                            bool ok = false;
+                            BigInt bi = BigInt::fromString(trimmed, ok);
+                            if (!ok) {
+                                throw BosRuntimeException("Neispravan unos za tip 'veliki_cijeli': '" + line + "'.", 111);
+                            }
+                            stack_.push_back(Value::velikiCijeli(std::move(bi)));
+                            break;
+                        }
+                        case 6: { // dugi_decimalni
+                            std::string trimmed = trimSpaces(line);
+                            if (!hasLine || trimmed.empty()) {
+                                throw BosRuntimeException(
+                                    !hasLine
+                                        ? "Nedostaje ulaz (stdin je prazan ili nema dovoljno linija) za tip 'dugi_decimalni'."
+                                        : "Neispravan unos za tip 'dugi_decimalni': ''.",
+                                    111);
+                            }
+                            try {
+                                size_t consumed = 0;
+                                long double v = std::stold(trimmed, &consumed);
+                                if (consumed != trimmed.size()) {
+                                    throw std::invalid_argument("trailing");
+                                }
+                                stack_.push_back(Value::dugiDecimalni(v));
+                            } catch (...) {
+                                throw BosRuntimeException("Neispravan unos za tip 'dugi_decimalni': '" + line + "'.", 111);
+                            }
                             break;
                         }
                         default:

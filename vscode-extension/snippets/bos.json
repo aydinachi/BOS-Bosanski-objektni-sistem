@@ -1,0 +1,139 @@
+{
+  "Varijabla (neka)": {
+    "prefix": "neka",
+    "body": [
+      "neka ${1:ime} kao ${2|cijeli,veliki_cijeli,decimalni,dugi_decimalni,tekst,znak,logički|} = ${3:vrijednost}"
+    ],
+    "description": "Deklaracija promjenljive sa tipom"
+  },
+  "Konstanta (stalno)": {
+    "prefix": "stalno",
+    "body": [
+      "stalno ${1:NAZIV} kao ${2|cijeli,decimalni,tekst|} = ${3:vrijednost}"
+    ],
+    "description": "Deklaracija nepromjenljive konstante"
+  },
+  "Ispis (ispisi)": {
+    "prefix": "ispisi",
+    "body": [
+      "ispisi ${1:\"Poruka\"}"
+    ],
+    "description": "Ispis vrijednosti na standardni izlaz"
+  },
+  "Unos (učitaj)": {
+    "prefix": "ucitaj",
+    "body": [
+      "neka ${1:unos} kao ${2|tekst,cijeli,decimalni|}",
+      "učitaj ${1:unos}"
+    ],
+    "description": "Čitanje korisničkog unosa sa tastature"
+  },
+  "Uslov (ako / kraj)": {
+    "prefix": "ako",
+    "body": [
+      "ako ${1:uslov} onda",
+      "\t${0}",
+      "kraj"
+    ],
+    "description": "Uslovno grananje ako ... onda ... kraj"
+  },
+  "Uslov sa viticastim zagradama": {
+    "prefix": "akoz",
+    "body": [
+      "ako ${1:uslov} {",
+      "\t${0}",
+      "}"
+    ],
+    "description": "Uslovno grananje sa vitičastim zagradama"
+  },
+  "Uslov ako / inace": {
+    "prefix": "akoi",
+    "body": [
+      "ako ${1:uslov} onda",
+      "\t${2}",
+      "inače",
+      "\t${0}",
+      "kraj"
+    ],
+    "description": "Grananje ako / inače / kraj"
+  },
+  "Petlja ponavljaj": {
+    "prefix": "ponavljaj",
+    "body": [
+      "ponavljaj ${1:i} od ${2:1} do ${3:10} {",
+      "\t${0}",
+      "}"
+    ],
+    "description": "Brojačka petlja ponavljaj od ... do"
+  },
+  "Petlja za svaki": {
+    "prefix": "za",
+    "body": [
+      "za svaki ${1:stavka} u ${2:kolekcija} {",
+      "\t${0}",
+      "}"
+    ],
+    "description": "Iteracija kroz kolekciju"
+  },
+  "Petlja dok": {
+    "prefix": "dok",
+    "body": [
+      "dok ${1:uslov} {",
+      "\t${0}",
+      "}"
+    ],
+    "description": "Petlja dok je uslov ispunjen"
+  },
+  "Kratka funkcija (fn)": {
+    "prefix": "fn",
+    "body": [
+      "fn ${1:naziv}(${2:a kao cijeli}) vraća ${3|cijeli,veliki_cijeli,decimalni,tekst,logički,prazno|} {",
+      "\t${0}",
+      "}"
+    ],
+    "description": "Definicija funkcije pomoću fn skraćenice"
+  },
+  "Funkcija": {
+    "prefix": "funkcija",
+    "body": [
+      "funkcija ${1:naziv}(${2:a kao cijeli}) vraća ${3|cijeli,veliki_cijeli,decimalni,tekst,logički,prazno|}",
+      "\t${0}",
+      "kraj"
+    ],
+    "description": "Klasična definicija funkcije"
+  },
+  "Zapis (struktura)": {
+    "prefix": "zapis",
+    "body": [
+      "zapis ${1:Naziv}",
+      "\t${2:polje} kao ${3|tekst,cijeli,decimalni|}",
+      "kraj"
+    ],
+    "description": "Definicija strukture podataka (zapis)"
+  },
+  "Klasa": {
+    "prefix": "klasa",
+    "body": [
+      "klasa ${1:Naziv} {",
+      "\tjavno:",
+      "\t\t${2:polje} kao ${3:tekst}",
+      "",
+      "\t\tkonstruktor(${4:v kao tekst}) {",
+      "\t\t\t${2:polje} = ${4:v}",
+      "\t\t}",
+      "}"
+    ],
+    "description": "Definicija klase sa javnim poljima i konstruktorom"
+  },
+  "Obrada greske (pokusaj / uhvati)": {
+    "prefix": "pokusaj",
+    "body": [
+      "pokusaj {",
+      "\t${1}",
+      "} uhvati greska {",
+      "\tispisi \"Greška: \" + greska.poruka",
+      "}"
+    ],
+    "description": "Blok za hvatanje grešaka izvršavanja"
+  }
+}

@@ -14,6 +14,10 @@ std::string Constant::toString() const {
         case ConstKind::Decimalni: {
             std::ostringstream oss; oss << floatVal; return oss.str();
         }
+        case ConstKind::VelikiCijeli: return strVal;
+        case ConstKind::DugiDecimalni: {
+            std::ostringstream oss; oss << std::setprecision(18) << longFloatVal; return oss.str();
+        }
         case ConstKind::Logicki: return boolVal ? "tačno" : "netačno";
         case ConstKind::Znak: return "'" + Lexer::encodeUtf8(charVal) + "'";
         case ConstKind::Tekst: return "\"" + strVal + "\"";
@@ -39,6 +43,7 @@ const char* opCodeName(OpCode op) {
         case OpCode::MOD: return "MOD";
         case OpCode::NEG: return "NEG";
         case OpCode::NOT: return "NOT";
+        case OpCode::CAST: return "CAST";
         case OpCode::EQ: return "EQ";
         case OpCode::NEQ: return "NEQ";
         case OpCode::LT: return "LT";
@@ -85,6 +90,8 @@ int32_t FunctionIR::addConstant(const Constant& c) {
             case ConstKind::Prazno: same = true; break;
             case ConstKind::Cijeli: same = (ex.intVal == c.intVal); break;
             case ConstKind::Decimalni: same = (ex.floatVal == c.floatVal); break;
+            case ConstKind::VelikiCijeli: same = (ex.strVal == c.strVal); break;
+            case ConstKind::DugiDecimalni: same = (ex.longFloatVal == c.longFloatVal); break;
             case ConstKind::Logicki: same = (ex.boolVal == c.boolVal); break;
             case ConstKind::Znak: same = (ex.charVal == c.charVal); break;
             case ConstKind::Tekst: same = (ex.strVal == c.strVal); break;
@@ -211,6 +218,7 @@ std::string BytecodeModule::disassemble() const {
                 case OpCode::BUILD_LISTA:
                 case OpCode::BUILD_RJECNIK:
                 case OpCode::INPUT:
+                case OpCode::CAST:
                     oss << ins.a;
                     break;
                 case OpCode::NEW_STRUCT:

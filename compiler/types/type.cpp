@@ -5,7 +5,9 @@ namespace bos {
 std::string Type::toString() const {
     switch (kind) {
         case TypeKind::Cijeli: return "cijeli";
+        case TypeKind::VelikiCijeli: return "veliki_cijeli";
         case TypeKind::Decimalni: return "decimalni";
+        case TypeKind::DugiDecimalni: return "dugi_decimalni";
         case TypeKind::Tekst: return "tekst";
         case TypeKind::Znak: return "znak";
         case TypeKind::Logicki: return "logički";
@@ -48,8 +50,16 @@ TypePtr Type::cijeli() {
     static auto t = std::make_shared<Type>(Type{TypeKind::Cijeli, "", {}});
     return t;
 }
+TypePtr Type::velikiCijeli() {
+    static auto t = std::make_shared<Type>(Type{TypeKind::VelikiCijeli, "", {}});
+    return t;
+}
 TypePtr Type::decimalni() {
     static auto t = std::make_shared<Type>(Type{TypeKind::Decimalni, "", {}});
+    return t;
+}
+TypePtr Type::dugiDecimalni() {
+    static auto t = std::make_shared<Type>(Type{TypeKind::DugiDecimalni, "", {}});
     return t;
 }
 TypePtr Type::tekst() {

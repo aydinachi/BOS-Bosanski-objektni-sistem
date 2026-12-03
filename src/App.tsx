@@ -16,6 +16,12 @@ import {
   List,
   Loader2,
   Keyboard,
+  Square,
+  Bug,
+  StepForward,
+  Download,
+  Package,
+  Puzzle,
 } from 'lucide-react';
 import { registerBosLanguage, monaco } from './lib/bosLanguage';
 import {
@@ -23,13 +29,22 @@ import {
   saveFile,
   deleteFile,
   executeBos,
+  startBosSession,
+  sendBosSessionInput,
+  sendBosDebugCommand,
+  stopBosSession,
   runTestSuite,
   fetchDocs,
   fetchVersion,
+  downloadBase64File,
+  downloadTextFile,
+  downloadProjectZip,
+  downloadVsCodeVsix,
   type BosFile,
   type BosExecuteResponse,
   type BosTestSuiteResponse,
   type BosDiagnostic,
+  type DebugPausedEvent,
 } from './lib/api';
 import DocsViewer from './components/DocsViewer';
 import TestSuitePanel from './components/TestSuitePanel';
@@ -37,7 +52,22 @@ import TestSuitePanel from './components/TestSuitePanel';
 registerBosLanguage();
 
 type TopView = 'editor' | 'docs' | 'tests';
-type BottomTab = 'terminal' | 'diagnostics' | 'ir' | 'ast' | 'tokens';
+type BottomTab = 'terminal' | 'debugger' | 'diagnostics' | 'ir' | 'ast' | 'tokens';
+
+interface TerminalChunk {
+  kind: 'stdout' | 'stdin' | 'stderr';
+  text: string;
+}
+
+const INPUT_TYPE_LABELS: Record<number, string> = {
+  0: 'tekst',
+  1: 'cijeli broj',
+  2: 'decimalni broj',
+  3: 'tačno / netačno',
+  4: 'znak',
+  5: 'veliki cijeli broj',
+  6: 'dugi decimalni broj',
+};
 
 export default function App() {
   const [view, setView] = useState<TopView>('editor');
@@ -50,21 +80,50 @@ export default function App() {
   const [creatingFile, setCreatingFile] = useState(false);
   const [newFileName, setNewFileName] = useState('');
   const [fileError, setFileError] = useState<string | null>(null);
+  const [downloadingProject, setDownloadingProject] = useState(false);
+  const [downloadingVsix, setDownloadingVsix] = useState(false);
 
   const [stdinValue, setStdinValue] = useState('');
   const [showStdin, setShowStdin] = useState(false);
 
-  const [runningAction, setRunningAction] = useState<'pokreni' | 'prevedi' | 'provjeri' | null>(null);
+  const [runningAction, setRunningAction] = useState<'pokreni' | 'debug' | 'prevedi' | 'provjeri' | null>(null);
   const [execResult, setExecResult] = useState<BosExecuteResponse | null>(null);
   const [bottomTab, setBottomTab] = useState<BottomTab>('terminal');
+
+  const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
+  const [isDebugSession, setIsDebugSession] = useState(false);
+  const [debugPaused, setDebugPaused] = useState<DebugPausedEvent | null>(null);
+  const [breakpointsByFile, setBreakpointsByFile] = useState<Record<string, number[]>>({});
+  const [waitingInputType, setWaitingInputType] = useState<number | null>(null);
+  const [terminalChunks, setTerminalChunks] = useState<TerminalChunk[]>([]);
+  const [terminalInput, setTerminalInput] = useState('');
 
   const [testResult, setTestResult] = useState<BosTestSuiteResponse | null>(null);
   const [runningTests, setRunningTests] = useState(false);
 
   const [docs, setDocs] = useState({ specification: '', architecture: '' });
-  const [versionText, setVersionText] = useState('BOS 0.1.0');
+  const [versionText, setVersionText] = useState('BOS 0.2.0');
 
   const editorRef = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
+  const decorationsRef = useRef<monaco.editor.IEditorDecorationsCollection | null>(null);
+  const activeFileRef = useRef(activeFile);
+  const activeSessionRef = useRef(activeSessionId);
+  const isDebugSessionRef = useRef(isDebugSession);
+  const eventSourceRef = useRef<EventSource | null>(null);
+  const terminalInputRef = useRef<HTMLInputElement | null>(null);
+  const terminalBottomRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    activeFileRef.current = activeFile;
+  }, [activeFile]);
+
+  useEffect(() => {
+    activeSessionRef.current = activeSessionId;
+  }, [activeSessionId]);
+
+  useEffect(() => {
+    isDebugSessionRef.current = isDebugSession;
+  }, [isDebugSession]);
 
   // Initial data load
   useEffect(() => {
@@ -128,6 +187,36 @@ export default function App() {
     monaco.editor.setModelMarkers(model, 'bos', markers);
   }, [execResult, activeFile]);
 
+  // Sync Monaco breakpoint and paused-line decorations
+  useEffect(() => {
+    const col = decorationsRef.current;
+    if (!col) return;
+    const bps = activeFile ? breakpointsByFile[activeFile] ?? [] : [];
+    const nextDecorations: monaco.editor.IModelDeltaDecoration[] = bps.map((ln) => ({
+      range: new monaco.Range(ln, 1, ln, 1),
+      options: {
+        isWholeLine: false,
+        glyphMarginClassName: 'bos-bp-glyph',
+        glyphMarginHoverMessage: { value: `Breakpoint (linija ${ln}) — klikni za uklanjanje` },
+      },
+    }));
+
+    if (debugPaused && debugPaused.line > 0) {
+      nextDecorations.push({
+        range: new monaco.Range(debugPaused.line, 1, debugPaused.line, 1),
+        options: {
+          isWholeLine: true,
+          className: 'bos-paused-line',
+          glyphMarginClassName: 'bos-paused-glyph',
+          glyphMarginHoverMessage: { value: `Pauzirano na liniji ${debugPaused.line}` },
+        },
+      });
+      editorRef.current?.revealLineInCenterIfOutsideViewport(debugPaused.line);
+    }
+
+    col.set(nextDecorations);
+  }, [activeFile, breakpointsByFile, debugPaused]);
+
   const openFile = useCallback((name: string) => {
     setOpenTabs((prev) => (prev.includes(name) ? prev : [...prev, name]));
     setActiveFile(name);
@@ -157,11 +246,86 @@ export default function App() {
     }
   }, [activeFile, fileContents]);
 
+  // Auto-scroll terminal and focus input when waiting for učitaj
+  useEffect(() => {
+    if (bottomTab === 'terminal') {
+      terminalBottomRef.current?.scrollIntoView({ behavior: 'auto' });
+    }
+  }, [terminalChunks, waitingInputType, bottomTab]);
+
+  useEffect(() => {
+    if (waitingInputType !== null && bottomTab === 'terminal') {
+      terminalInputRef.current?.focus();
+    }
+  }, [waitingInputType, bottomTab]);
+
+  useEffect(() => {
+    return () => {
+      eventSourceRef.current?.close();
+    };
+  }, []);
+
+  const handleStopSession = useCallback(async () => {
+    const sid = activeSessionId;
+    if (!sid) return;
+    eventSourceRef.current?.close();
+    eventSourceRef.current = null;
+    setActiveSessionId(null);
+    setIsDebugSession(false);
+    setDebugPaused(null);
+    setWaitingInputType(null);
+    setRunningAction(null);
+    try {
+      await stopBosSession(sid);
+    } catch {
+      // ignore
+    }
+    setTerminalChunks((prev) => [
+      ...prev,
+      { kind: 'stderr', text: '\n[Izvršavanje zaustavljeno]\n' },
+    ]);
+  }, [activeSessionId]);
+
+  const handleDebugCommand = useCallback(
+    async (command: 'continue' | 'step' | 'stop') => {
+      if (!activeSessionId) return;
+      if (command === 'stop') {
+        await handleStopSession();
+        return;
+      }
+      setDebugPaused(null);
+      try {
+        await sendBosDebugCommand(activeSessionId, { command });
+      } catch (err) {
+        setFileError(err instanceof Error ? err.message : 'Greška u komunikaciji sa debuggerom.');
+      }
+    },
+    [activeSessionId, handleStopSession]
+  );
+
+  const handleSendTerminalLine = useCallback(async () => {
+    if (!activeSessionId) return;
+    const line = terminalInput;
+    setTerminalInput('');
+    setWaitingInputType(null);
+    setTerminalChunks((prev) => [...prev, { kind: 'stdin', text: `${line}\n` }]);
+    try {
+      await sendBosSessionInput(activeSessionId, `${line}\n`);
+    } catch (err) {
+      setTerminalChunks((prev) => [
+        ...prev,
+        {
+          kind: 'stderr',
+          text: err instanceof Error ? `${err.message}\n` : 'Greška pri slanju ulaza.\n',
+        },
+      ]);
+    }
+  }, [activeSessionId, terminalInput]);
+
   const handleAction = useCallback(
-    async (action: 'pokreni' | 'prevedi' | 'provjeri') => {
+    async (action: 'pokreni' | 'debug' | 'prevedi' | 'provjeri') => {
       if (!activeFile) return;
       setView('editor');
-      setRunningAction(action);
       setFileError(null);
       const code = fileContents[activeFile] ?? '';
 
@@ -175,21 +339,198 @@ export default function App() {
         }
       }
 
-      try {
-        const res = await executeBos(action, activeFile, code, stdinValue);
-        setExecResult(res);
-        if (!res.ok && (res.diagnostics?.length ?? 0) > 0) {
-          setBottomTab('diagnostics');
-        } else {
-          setBottomTab('terminal');
+      if (action === 'prevedi' || action === 'provjeri') {
+        setRunningAction(action);
+        try {
+          const res = await executeBos(action, activeFile, code, stdinValue);
+          setExecResult(res);
+          if (!res.ok && (res.diagnostics?.length ?? 0) > 0) {
+            setBottomTab('diagnostics');
+          } else {
+            setBottomTab('terminal');
+          }
+        } catch (err) {
+          setFileError(err instanceof Error ? err.message : 'Greška pri komunikaciji sa kompajlerom.');
+        } finally {
+          setRunningAction(null);
         }
+        return;
+      }
+
+      // Live interactive execution for `pokreni` or `debug`
+      const debugMode = action === 'debug';
+      eventSourceRef.current?.close();
+      eventSourceRef.current = null;
+      if (activeSessionId) {
+        stopBosSession(activeSessionId).catch(() => {});
+      }
+
+      setRunningAction(action);
+      setIsDebugSession(debugMode);
+      setDebugPaused(null);
+      setBottomTab(debugMode ? 'debugger' : 'terminal');
+      setWaitingInputType(null);
+      setTerminalInput('');
+      setTerminalChunks(
+        stdinValue.length > 0
+          ? [{ kind: 'stdin', text: stdinValue.endsWith('\n') ? stdinValue : `${stdinValue}\n` }]
+          : []
+      );
+      setExecResult({
+        ok: true,
+        command: 'pokreni',
+        backend: 'BOS Bytecode VM v0.2 (.bosb)',
+        elapsedMs: 0,
+        stepsExecuted: 0,
+        output: '',
+        compileNote: '',
+        ast: '',
+        ir: '',
+        tokens: [],
+        diagnostics: [],
+      });
+
+      try {
+        const bps = breakpointsByFile[activeFile] ?? [];
+        const sessionId = await startBosSession(
+          activeFile,
+          code,
+          stdinValue,
+          debugMode ? { mode: 'debug', breakpoints: bps, stopOnEntry: bps.length === 0 } : { mode: 'run' }
+        );
+        setActiveSessionId(sessionId);
+
+        const es = new EventSource(`/api/bos/session/${encodeURIComponent(sessionId)}/stream`);
+        eventSourceRef.current = es;
+
+        es.addEventListener('meta', (ev) => {
+          try {
+            const meta = JSON.parse((ev as MessageEvent).data);
+            setExecResult((prev) => ({
+              ...(prev ?? {
+                ok: true,
+                command: 'pokreni',
+                backend: 'BOS Bytecode VM v0.2 (.bosb)',
+                elapsedMs: 0,
+                stepsExecuted: 0,
+                output: '',
+                compileNote: '',
+                ast: '',
+                ir: '',
+                tokens: [],
+                diagnostics: [],
+              }),
+              ast: typeof meta.ast === 'string' ? meta.ast : prev?.ast ?? '',
+              ir: typeof meta.ir === 'string' ? meta.ir : prev?.ir ?? '',
+              tokens: Array.isArray(meta.tokens) ? meta.tokens : prev?.tokens ?? [],
+            }));
+          } catch {
+            // ignore
+          }
+        });
+
+        es.addEventListener('debug_paused', (ev) => {
+          try {
+            const paused: DebugPausedEvent = JSON.parse((ev as MessageEvent).data);
+            setDebugPaused(paused);
+            setBottomTab('debugger');
+          } catch {
+            // ignore
+          }
+        });
+
+        es.addEventListener('stdout', (ev) => {
+          try {
+            const { text } = JSON.parse((ev as MessageEvent).data);
+            if (typeof text === 'string' && text.length > 0) {
+              setTerminalChunks((prev) => [...prev, { kind: 'stdout', text }]);
+            }
+          } catch {
+            // ignore
+          }
+        });
+
+        es.addEventListener('stderr', (ev) => {
+          try {
+            const { text } = JSON.parse((ev as MessageEvent).data);
+            if (typeof text === 'string' && text.length > 0) {
+              setTerminalChunks((prev) => [...prev, { kind: 'stderr', text }]);
+            }
+          } catch {
+            // ignore
+          }
+        });
+
+        es.addEventListener('wait_input', (ev) => {
+          try {
+            const { typeTag } = JSON.parse((ev as MessageEvent).data);
+            setWaitingInputType(typeof typeTag === 'number' ? typeTag : 0);
+            setBottomTab('terminal');
+          } catch {
+            setWaitingInputType(0);
+            setBottomTab('terminal');
+          }
+        });
+
+        es.addEventListener('done', (ev) => {
+          es.close();
+          if (eventSourceRef.current === es) {
+            eventSourceRef.current = null;
+          }
+          setActiveSessionId(null);
+          setIsDebugSession(false);
+          setDebugPaused(null);
+          setWaitingInputType(null);
+          setRunningAction(null);
+          try {
+            const done = JSON.parse((ev as MessageEvent).data);
+            const diags: BosDiagnostic[] = Array.isArray(done.diagnostics) ? done.diagnostics : [];
+            setExecResult({
+              ok: Boolean(done.ok),
+              command: 'pokreni',
+              backend: done.backend ?? 'BOS Bytecode VM v0.2 (.bosb)',
+              elapsedMs: typeof done.elapsedMs === 'number' ? done.elapsedMs : 0,
+              stepsExecuted: typeof done.stepsExecuted === 'number' ? done.stepsExecuted : 0,
+              output: '',
+              compileNote: '',
+              ast: typeof done.ast === 'string' ? done.ast : '',
+              ir: typeof done.ir === 'string' ? done.ir : '',
+              tokens: Array.isArray(done.tokens) ? done.tokens : [],
+              diagnostics: diags,
+              error: typeof done.error === 'string' ? done.error : undefined,
+            });
+            if (!done.ok && diags.length > 0) {
+              const hasCompileError = diags.some((d) => d.stage !== 'Greška izvršavanja');
+              if (hasCompileError) {
+                setBottomTab('diagnostics');
+              } else {
+                setBottomTab('terminal');
+              }
+            }
+          } catch {
+            // ignore
+          }
+        });
+
+        es.onerror = () => {
+          if (es.readyState === EventSource.CLOSED) {
+            setActiveSessionId(null);
+            setIsDebugSession(false);
+            setDebugPaused(null);
+            setWaitingInputType(null);
+            setRunningAction(null);
+          }
+        };
       } catch (err) {
-        setFileError(err instanceof Error ? err.message : 'Greška pri komunikaciji sa kompajlerom.');
-      } finally {
+        setActiveSessionId(null);
+        setIsDebugSession(false);
+        setDebugPaused(null);
+        setWaitingInputType(null);
         setRunningAction(null);
+        setFileError(err instanceof Error ? err.message : 'Greška pri pokretanju programa.');
       }
     },
-    [activeFile, fileContents, dirtyFiles, stdinValue]
+    [activeFile, fileContents, dirtyFiles, stdinValue, activeSessionId, breakpointsByFile]
   );
 
   // Global keyboard shortcuts (Ctrl/Cmd+S, Ctrl/Cmd+Enter)
@@ -279,6 +620,35 @@ export default function App() {
 
   const handleEditorMount: OnMount = (editor) => {
     editorRef.current = editor;
+    decorationsRef.current = editor.createDecorationsCollection([]);
+    editor.onMouseDown((e) => {
+      const targetType = e.target.type;
+      if (
+        targetType !== monaco.editor.MouseTargetType.GUTTER_GLYPH_MARGIN &&
+        targetType !== monaco.editor.MouseTargetType.GUTTER_LINE_NUMBERS
+      ) {
+        return;
+      }
+      const lineNumber = e.target.position?.lineNumber;
+      const fname = activeFileRef.current;
+      if (!lineNumber || !fname) return;
+
+      setBreakpointsByFile((prev) => {
+        const cur = prev[fname] ?? [];
+        const exists = cur.includes(lineNumber);
+        const next = exists
+          ? cur.filter((n) => n !== lineNumber)
+          : [...cur, lineNumber].sort((a, b) => a - b);
+
+        if (activeSessionRef.current && isDebugSessionRef.current) {
+          sendBosDebugCommand(activeSessionRef.current, {
+            command: 'breakpoints',
+            breakpoints: next,
+          }).catch(() => {});
+        }
+        return { ...prev, [fname]: next };
+      });
+    });
   };
 
   const activeCode = activeFile ? fileContents[activeFile] ?? '' : '';
@@ -443,22 +813,86 @@ export default function App() {
                         {isDirty ? ' *' : ''}
                       </span>
                     </div>
-                    {files.length > 1 && (
+                    <div className="flex items-center gap-1 shrink-0">
                       <button
-                        onClick={(e) => handleDeleteFile(f.name, e)}
-                        title="Obriši datoteku"
-                        className="opacity-0 group-hover:opacity-100 p-0.5 text-slate-500 hover:text-red-400 transition-opacity cursor-pointer"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          downloadTextFile(fileContents[f.name] ?? f.content, f.name);
+                        }}
+                        title={`Preuzmi ${f.name}`}
+                        className="opacity-0 group-hover:opacity-100 p-0.5 text-slate-500 hover:text-amber-400 transition-opacity cursor-pointer"
                       >
-                        <Trash2 className="w-3.5 h-3.5" />
+                        <Download className="w-3.5 h-3.5" />
                       </button>
-                    )}
+                      {files.length > 1 && (
+                        <button
+                          onClick={(e) => handleDeleteFile(f.name, e)}
+                          title="Obriši datoteku"
+                          className="opacity-0 group-hover:opacity-100 p-0.5 text-slate-500 hover:text-red-400 transition-opacity cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
                   </div>
                 );
               })}
             </div>
 
-            <div className="px-4 py-3 border-t border-slate-800/70 text-[11px] text-slate-500 space-y-1">
-              <div>BOS v0.1 · C++17 kompajler</div>
+            <div className="px-4 py-3 border-t border-slate-800/70 text-[11px] text-slate-500 space-y-2">
+              <button
+                type="button"
+                disabled={downloadingProject}
+                onClick={async () => {
+                  setDownloadingProject(true);
+                  setFileError(null);
+                  try {
+                    await downloadProjectZip();
+                  } catch (err) {
+                    setFileError(
+                      err instanceof Error ? err.message : 'Greška pri preuzimanju ZIP arhive.'
+                    );
+                  } finally {
+                    setDownloadingProject(false);
+                  }
+                }}
+                className="w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded border border-slate-700/80 bg-[#0B0F17] text-slate-200 hover:border-amber-500/60 hover:text-amber-300 disabled:opacity-60 transition-colors cursor-pointer"
+              >
+                {downloadingProject ? (
+                  <Loader2 className="w-3.5 h-3.5 text-amber-400 animate-spin" />
+                ) : (
+                  <Package className="w-3.5 h-3.5 text-amber-400" />
+                )}
+                <span>{downloadingProject ? 'Pakovanje...' : 'Preuzmi projekat (.zip)'}</span>
+              </button>
+              <button
+                type="button"
+                disabled={downloadingVsix}
+                onClick={async () => {
+                  setDownloadingVsix(true);
+                  setFileError(null);
+                  try {
+                    await downloadVsCodeVsix();
+                  } catch (err) {
+                    setFileError(
+                      err instanceof Error
+                        ? err.message
+                        : 'Greška pri preuzimanju VS Code ekstenzije.'
+                    );
+                  } finally {
+                    setDownloadingVsix(false);
+                  }
+                }}
+                className="w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded border border-slate-700/80 bg-[#0B0F17] text-slate-200 hover:border-amber-500/60 hover:text-amber-300 disabled:opacity-60 transition-colors cursor-pointer whitespace-nowrap"
+              >
+                {downloadingVsix ? (
+                  <Loader2 className="w-3.5 h-3.5 text-amber-400 animate-spin shrink-0" />
+                ) : (
+                  <Puzzle className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                )}
+                <span>{downloadingVsix ? 'Pakovanje...' : 'VS Code ekstenzija (.vsix)'}</span>
+              </button>
+              <div>BOS v0.2 · C++17 kompajler</div>
               <div className="font-mono text-slate-500">Ctrl+Enter pokreni · Ctrl+S snimi</div>
             </div>
           </aside>
@@ -497,6 +931,19 @@ export default function App() {
               </div>
 
               <div className="flex items-center gap-1.5 pl-3 shrink-0">
+                <button
+                  onClick={() => handleAction('debug')}
+                  disabled={!activeFile || runningAction !== null}
+                  title="Pokreni sa debuggerom i breakpointima"
+                  className="inline-flex items-center gap-1.5 px-3 py-1 text-xs font-medium rounded text-slate-300 hover:text-white hover:bg-slate-800 disabled:opacity-50 transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  {runningAction === 'debug' ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Bug className="w-3.5 h-3.5 text-rose-400" />
+                  )}
+                  <span>Debug</span>
+                </button>
                 <button
                   onClick={() => handleAction('provjeri')}
                   disabled={!activeFile || runningAction !== null}
@@ -587,6 +1034,7 @@ export default function App() {
                     renderLineHighlight: 'line',
                     smoothScrolling: true,
                     cursorBlinking: 'smooth',
+                    glyphMargin: true,
                   }}
                 />
               ) : (
@@ -610,6 +1058,19 @@ export default function App() {
                   >
                     <TerminalIcon className="w-3.5 h-3.5" />
                     <span>Terminal</span>
+                  </button>
+                  <button
+                    onClick={() => setBottomTab('debugger')}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1 text-xs font-medium rounded transition-colors cursor-pointer ${
+                      bottomTab === 'debugger'
+                        ? 'bg-slate-800 text-white'
+                        : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    <Bug className={`w-3.5 h-3.5 ${debugPaused ? 'text-amber-400' : ''}`} />
+                    <span>
+                      Debugger{debugPaused ? ` (L${debugPaused.line})` : ''}
+                    </span>
                   </button>
                   <button
                     onClick={() => setBottomTab('diagnostics')}
@@ -663,29 +1124,200 @@ export default function App() {
                   </button>
                 </div>
 
-                {execResult && (
-                  <div className="flex items-center gap-2 text-[11px] font-mono text-slate-400 tabular-nums">
-                    <span className={execResult.ok ? 'text-emerald-400' : 'text-red-400'}>
-                      {execResult.ok ? 'OK' : 'GREŠKA'}
-                    </span>
-                    <span aria-hidden="true">·</span>
-                    <span>bos {execResult.command}</span>
-                    <span aria-hidden="true">·</span>
-                    <span>{(execResult.elapsedMs ?? 0).toFixed(2)} ms</span>
-                    {execResult.command === 'pokreni' && (execResult.stepsExecuted ?? 0) > 0 && (
-                      <>
-                        <span aria-hidden="true">·</span>
-                        <span>{execResult.stepsExecuted} VM instr.</span>
-                      </>
-                    )}
-                  </div>
-                )}
+                <div className="flex items-center gap-3">
+                  {activeSessionId && (
+                    <button
+                      onClick={handleStopSession}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium rounded bg-red-500/15 text-red-300 border border-red-500/30 hover:bg-red-500/25 transition-colors cursor-pointer"
+                    >
+                      <Square className="w-3 h-3 fill-current" />
+                      <span>Zaustavi</span>
+                    </button>
+                  )}
+
+                  {execResult && (
+                    <div className="flex items-center gap-2 text-[11px] font-mono text-slate-400 tabular-nums">
+                      {activeSessionId ? (
+                        <span className="text-amber-400">
+                          {debugPaused
+                            ? `PAUZIRANO (L${debugPaused.line})`
+                            : waitingInputType !== null
+                            ? 'ČEKA UNOS'
+                            : 'IZVRŠAVA SE'}
+                        </span>
+                      ) : (
+                        <span className={execResult.ok ? 'text-emerald-400' : 'text-red-400'}>
+                          {execResult.ok ? 'OK' : 'GREŠKA'}
+                        </span>
+                      )}
+                      <span aria-hidden="true">·</span>
+                      <span>bos {execResult.command}</span>
+                      {!activeSessionId && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span>{(execResult.elapsedMs ?? 0).toFixed(2)} ms</span>
+                        </>
+                      )}
+                      {execResult.command === 'pokreni' && !activeSessionId && (execResult.stepsExecuted ?? 0) > 0 && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span>{execResult.stepsExecuted} VM instr.</span>
+                        </>
+                      )}
+                    </div>
+                  )}
+                </div>
               </div>
 
-              <div className="flex-1 overflow-y-auto p-4 font-mono text-xs">
-                {!execResult ? (
+              <div
+                onClick={() => {
+                  if (bottomTab === 'terminal' && activeSessionId) {
+                    terminalInputRef.current?.focus();
+                  }
+                }}
+                className={`flex-1 overflow-y-auto p-4 font-mono text-xs ${
+                  bottomTab === 'terminal' && activeSessionId ? 'cursor-text' : ''
+                }`}
+              >
+                {bottomTab === 'debugger' ? (
+                  <div className="space-y-4 font-sans">
+                    <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-800/80">
+                      <div className="text-xs text-slate-300">
+                        {debugPaused ? (
+                          <span>
+                            Pauzirano na liniji{' '}
+                            <span className="font-mono font-semibold text-amber-400 tabular-nums">
+                              {debugPaused.line}
+                            </span>
+                            {debugPaused.callStack[0] && (
+                              <span className="text-slate-400">
+                                {' '}
+                                u <code className="font-mono text-slate-200">{debugPaused.callStack[0].functionName}</code>
+                              </span>
+                            )}
+                          </span>
+                        ) : isDebugSession ? (
+                          <span className="text-sky-400">Debug sesija je aktivna...</span>
+                        ) : (
+                          <span className="text-slate-400">
+                            Kliknite pored broja linije u editoru da postavite breakpoint, zatim pokrenite{' '}
+                            <span className="text-slate-200 font-medium">Debug</span>.
+                          </span>
+                        )}
+                      </div>
+
+                      {isDebugSession && (
+                        <div className="flex items-center gap-2">
+                          <button
+                            onClick={() => handleDebugCommand('continue')}
+                            disabled={!debugPaused}
+                            className="inline-flex items-center gap-1.5 px-3 py-1 text-xs font-medium rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 hover:bg-emerald-500/25 disabled:opacity-40 transition-colors whitespace-nowrap cursor-pointer"
+                          >
+                            <Play className="w-3 h-3 fill-current" />
+                            <span>Nastavi</span>
+                          </button>
+                          <button
+                            onClick={() => handleDebugCommand('step')}
+                            disabled={!debugPaused}
+                            className="inline-flex items-center gap-1.5 px-3 py-1 text-xs font-medium rounded bg-amber-500/15 text-amber-300 border border-amber-500/30 hover:bg-amber-500/25 disabled:opacity-40 transition-colors whitespace-nowrap cursor-pointer"
+                          >
+                            <StepForward className="w-3.5 h-3.5" />
+                            <span>Korak</span>
+                          </button>
+                          <button
+                            onClick={() => handleDebugCommand('stop')}
+                            className="inline-flex items-center gap-1.5 px-3 py-1 text-xs font-medium rounded bg-red-500/15 text-red-300 border border-red-500/30 hover:bg-red-500/25 transition-colors whitespace-nowrap cursor-pointer"
+                          >
+                            <Square className="w-3 h-3 fill-current" />
+                            <span>Zaustavi</span>
+                          </button>
+                        </div>
+                      )}
+                    </div>
+
+                    {debugPaused && (
+                      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+                        <div className="rounded border border-slate-800/80 bg-[#0E131F] p-3 space-y-2">
+                          <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                            Pozivni stek (Call Stack)
+                          </div>
+                          <div className="space-y-1 font-mono text-xs tabular-nums">
+                            {debugPaused.callStack.map((frame, i) => (
+                              <div
+                                key={i}
+                                className={`flex items-center justify-between px-2 py-1 rounded ${
+                                  i === 0 ? 'bg-amber-500/10 text-amber-300' : 'text-slate-300'
+                                }`}
+                              >
+                                <span className="truncate">{frame.functionName}</span>
+                                <span className="text-slate-400 shrink-0 ml-2">L{frame.line}</span>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div className="rounded border border-slate-800/80 bg-[#0E131F] p-3 space-y-2">
+                          <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                            Lokalne promjenljive ({debugPaused.locals.length})
+                          </div>
+                          {debugPaused.locals.length === 0 ? (
+                            <div className="text-xs text-slate-500">Nema lokalnih promjenljivih u ovom opsegu.</div>
+                          ) : (
+                            <table className="w-full text-left border-collapse font-mono text-xs tabular-nums">
+                              <thead>
+                                <tr className="border-b border-slate-800 text-slate-400">
+                                  <th className="py-1 pr-2 font-medium">Ime</th>
+                                  <th className="py-1 pr-2 font-medium">Tip</th>
+                                  <th className="py-1 font-medium">Vrijednost</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {debugPaused.locals.map((v, i) => (
+                                  <tr key={i} className="border-b border-slate-800/40">
+                                    <td className="py-1 pr-2 text-slate-200">{v.name}</td>
+                                    <td className="py-1 pr-2 text-sky-400">{v.type}</td>
+                                    <td className="py-1 text-amber-300 break-all">{v.value}</td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          )}
+                        </div>
+
+                        <div className="rounded border border-slate-800/80 bg-[#0E131F] p-3 space-y-2">
+                          <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                            Globalne promjenljive ({debugPaused.globals.length})
+                          </div>
+                          {debugPaused.globals.length === 0 ? (
+                            <div className="text-xs text-slate-500">Nema globalnih promjenljivih.</div>
+                          ) : (
+                            <table className="w-full text-left border-collapse font-mono text-xs tabular-nums">
+                              <thead>
+                                <tr className="border-b border-slate-800 text-slate-400">
+                                  <th className="py-1 pr-2 font-medium">Ime</th>
+                                  <th className="py-1 pr-2 font-medium">Tip</th>
+                                  <th className="py-1 font-medium">Vrijednost</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {debugPaused.globals.map((v, i) => (
+                                  <tr key={i} className="border-b border-slate-800/40">
+                                    <td className="py-1 pr-2 text-slate-200">{v.name}</td>
+                                    <td className="py-1 pr-2 text-sky-400">{v.type}</td>
+                                    <td className="py-1 text-amber-300 break-all">{v.value}</td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                ) : !execResult ? (
                   <div className="text-slate-500">
                     Pokrenite <span className="text-slate-300">Pokreni</span>,{' '}
+                    <span className="text-slate-300">Debug</span>,{' '}
                     <span className="text-slate-300">Prevedi (.bosb)</span> ili{' '}
                     <span className="text-slate-300">Provjeri</span> da vidite stvarni izlaz C++17 BOS kompajlera.
                   </div>
@@ -703,11 +1335,24 @@ export default function App() {
                           {execResult.compileNote}
                         </pre>
                         {execResult.bytecodeSize && execResult.bytecodeSize > 0 && (
-                          <div className="p-3 rounded bg-[#0E131F] border border-slate-800/80 space-y-1.5">
-                            <div className="text-slate-400">
-                              Artifakt: <span className="text-slate-200">{execResult.artifactName}</span>{' '}
-                              · Veličina: <span className="text-amber-300">{execResult.bytecodeSize} bajtova</span>{' '}
-                              · Zaglavlje: <span className="text-slate-200">BOSB v1</span>
+                          <div className="p-3 rounded bg-[#0E131F] border border-slate-800/80 space-y-2">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="text-slate-400">
+                                Artifakt: <span className="text-slate-200">{execResult.artifactName}</span>{' '}
+                                · Veličina: <span className="text-amber-300">{execResult.bytecodeSize} bajtova</span>{' '}
+                                · Zaglavlje: <span className="text-slate-200">BOSB v2</span>
+                              </div>
+                              {execResult.bytecodeBase64 && execResult.artifactName && (
+                                <button
+                                  onClick={() =>
+                                    downloadBase64File(execResult.bytecodeBase64!, execResult.artifactName!)
+                                  }
+                                  className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-sans font-medium rounded bg-amber-500/15 text-amber-300 border border-amber-500/30 hover:bg-amber-500/25 transition-colors cursor-pointer"
+                                >
+                                  <Download className="w-3.5 h-3.5" />
+                                  <span>Preuzmi {execResult.artifactName}</span>
+                                </button>
+                              )}
                             </div>
                             <div className="text-[11px] text-slate-400 break-all">
                               {execResult.bytecodeHexPreview}
@@ -718,17 +1363,69 @@ export default function App() {
                     )}
 
                     {execResult.command === 'pokreni' && (
-                      <>
-                        {execResult.output ? (
-                          <pre className="text-slate-100 whitespace-pre-wrap leading-relaxed">
-                            {execResult.output}
+                      <div className="space-y-1">
+                        {terminalChunks.length > 0 && (
+                          <pre className="whitespace-pre-wrap leading-relaxed">
+                            {terminalChunks.map((chunk, idx) => (
+                              <span
+                                key={idx}
+                                className={
+                                  chunk.kind === 'stdin'
+                                    ? 'text-amber-300'
+                                    : chunk.kind === 'stderr'
+                                    ? 'text-red-400'
+                                    : 'text-slate-100'
+                                }
+                              >
+                                {chunk.text}
+                              </span>
+                            ))}
                           </pre>
-                        ) : execResult.ok ? (
-                          <div className="text-slate-500">
-                            (Program je završen bez ispisa na standardni izlaz.)
+                        )}
+
+                        {activeSessionId ? (
+                          <div className="flex items-center gap-2 pt-0.5">
+                            <span
+                              className={`select-none ${
+                                waitingInputType !== null
+                                  ? 'text-amber-400 animate-pulse'
+                                  : 'text-slate-500'
+                              }`}
+                            >
+                              &gt;
+                            </span>
+                            <input
+                              ref={terminalInputRef}
+                              type="text"
+                              autoFocus
+                              value={terminalInput}
+                              onChange={(e) => setTerminalInput(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  handleSendTerminalLine();
+                                } else if (e.ctrlKey && e.key.toLowerCase() === 'c') {
+                                  e.preventDefault();
+                                  handleStopSession();
+                                }
+                              }}
+                              placeholder={
+                                waitingInputType !== null
+                                  ? `Unesite ${INPUT_TYPE_LABELS[waitingInputType] ?? 'vrijednost'} i pritisnite Enter...`
+                                  : 'Upišite ulaz i pritisnite Enter...'
+                              }
+                              className="flex-1 bg-transparent text-amber-300 placeholder:text-slate-600 focus:outline-none caret-amber-400"
+                            />
                           </div>
-                        ) : null}
-                      </>
+                        ) : (
+                          terminalChunks.length === 0 &&
+                          execResult.ok && (
+                            <div className="text-slate-500">
+                              (Program je završen bez ispisa na standardni izlaz.)
+                            </div>
+                          )
+                        )}
+                      </div>
                     )}
 
                     {!execResult.ok && execResult.error && (
@@ -744,6 +1441,7 @@ export default function App() {
                         ))}
                       </div>
                     )}
+                    <div ref={terminalBottomRef} />
                   </div>
                 ) : bottomTab === 'diagnostics' ? (
                   diagnostics.length === 0 && !execResult.error ? (

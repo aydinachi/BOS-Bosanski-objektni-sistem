@@ -165,7 +165,7 @@ export default function DocsViewer({
               }`}
             >
               <BookOpen className="w-4 h-4 shrink-0" />
-              <span>Specifikacija v0.1</span>
+              <span>Specifikacija v0.2</span>
             </button>
             <button
               onClick={() => setDocTab('arch')}
@@ -187,7 +187,7 @@ export default function DocsViewer({
               }`}
             >
               <Terminal className="w-4 h-4 shrink-0" />
-              <span>CLI i gradnja</span>
+              <span>Lokalni CLI i granice</span>
             </button>
           </div>
         </div>
@@ -206,40 +206,125 @@ export default function DocsViewer({
           {docTab === 'cli' ? (
             <div className="space-y-6">
               <h1 className="text-2xl font-bold text-white tracking-tight">
-                BOS Komandna linija (CLI) i gradnja iz izvora
+                Lokalno pokretanje kompajlera u terminalu i granice tipova
               </h1>
               <p className="text-sm text-slate-300 leading-relaxed">
                 BOS kompajler je napisan u čistom C++17 bez vanjskih biblioteka i gradi se pomoću{' '}
-                <code className="font-mono text-amber-300 bg-slate-800/80 px-1.5 py-0.5 rounded">g++</code> i{' '}
-                <code className="font-mono text-amber-300 bg-slate-800/80 px-1.5 py-0.5 rounded">make</code>.
+                <code className="font-mono text-amber-300 bg-slate-800/80 px-1.5 py-0.5 rounded">g++</code> (nije obavezan{' '}
+                <code className="font-mono text-amber-300 bg-slate-800/80 px-1.5 py-0.5 rounded">make</code>).
+                Iz BOS Studio zaglavlja kliknite <strong className="text-slate-100">Preuzmi projekat (.zip)</strong> da preuzmete kompletan izvorni kod i lokalne primjere.
               </p>
 
               <div className="space-y-3">
-                <h2 className="text-base font-semibold text-white">Gradnja i pokretanje testova</h2>
+                <h2 className="text-base font-semibold text-white">1. Windows (CMD ili PowerShell, bez make komande)</h2>
+                <p className="text-xs text-slate-400 leading-relaxed">
+                  Ako nemate C++ kompajler, instalirajte MinGW/WinLibs <code className="font-mono text-slate-200">g++</code> u PowerShell-u:{' '}
+                  <code className="font-mono text-amber-300 bg-slate-800/80 px-1.5 py-0.5 rounded">winget install BrechtSanders.WinLibs.POSIX.UCRT</code> (zatim ponovo otvorite terminal).
+                  Raspakujte <code className="font-mono text-slate-200">bos-projekat.zip</code> i pokrenite priloženu skriptu:
+                </p>
                 <pre className="p-4 rounded-lg bg-[#0E131F] border border-slate-800/90 font-mono text-xs text-slate-200 overflow-x-auto leading-relaxed">
-{`make              # Gradi bin/bos kompajler
-make test         # Gradi i pokreće svih 21 C++17 automatskih testova
-make clean        # Briše build/ i bin/ direktorije`}
+{`cd bos-projekat
+.\\build.bat                                   # Gradi bin\\bos.exe bez make komande
+.\\build.bat test                              # Gradi i pokreće svih 25 automatskih testova
+.\\bin\\bos.exe pokreni examples\\dobrodosli.bos`}
                 </pre>
               </div>
 
               <div className="space-y-3">
-                <h2 className="text-base font-semibold text-white">Zvanične CLI naredbe</h2>
+                <h2 className="text-base font-semibold text-white">2. Linux / macOS / WSL</h2>
                 <pre className="p-4 rounded-lg bg-[#0E131F] border border-slate-800/90 font-mono text-xs text-slate-200 overflow-x-auto leading-relaxed">
-{`./bin/bos pokreni examples/dobrodosli.bos       # Pokreće izvor na BOS bajtkod VM-u
+{`unzip bos-projekat.zip -d bos-projekat && cd bos-projekat
+make              # Ili: bash build.sh (ako nemate make)
+make test         # Ili: bash build.sh test
+./bin/bos pokreni examples/dobrodosli.bos       # Podržava direktni unos za 'učitaj'
 ./bin/bos prevedi examples/dobrodosli.bos       # Prevodi u binarni BOS bajtkod (.bosb)
 ./bin/bos pokreni examples/dobrodosli.bosb      # Izvršava već prevedeni .bosb fajl
-./bin/bos provjeri examples/dobrodosli.bos      # Samo leksička, sintaksna i semantička provjera
-./bin/bos verzija                               # Informacije o verziji i backendu
-./bin/bos pomoc                                 # Prikazuje pomoć na bosanskom jeziku`}
+./bin/bos provjeri examples/dobrodosli.bos --tokens --ast --ir`}
                 </pre>
               </div>
 
               <div className="space-y-3">
-                <h2 className="text-base font-semibold text-white">Opcije za inspekciju kompajlera</h2>
+                <h2 className="text-base font-semibold text-white">3. Visual Studio Code ekstenzija (.vsix)</h2>
+                <p className="text-xs text-slate-400 leading-relaxed">
+                  Kliknite <strong className="text-slate-100">VS Code ekstenzija (.vsix)</strong> u lijevom panelu da preuzmete{' '}
+                  <code className="font-mono text-slate-200">bos-jezik-0.2.0.vsix</code>, zatim je instalirajte i povežite sa vašim lokalnim kompajlerom:
+                </p>
                 <pre className="p-4 rounded-lg bg-[#0E131F] border border-slate-800/90 font-mono text-xs text-slate-200 overflow-x-auto leading-relaxed">
-{`./bin/bos provjeri examples/dobrodosli.bos --tokens --ast --ir
-./bin/bos pokreni examples/dobrodosli.bos --json`}
+{`# Instalacija putem terminala (ili u VS Code: Extensions -> ... -> Install from VSIX...)
+code --install-extension bos-jezik-0.2.0.vsix
+
+# U VS Code postavkama (Ctrl+,) podesite "bos.compilerPath":
+#   Windows:     C:\\putanja\\do\\bos-projekat\\bin\\bos.exe
+#   Linux/macOS: ./bin/bos`}
+                </pre>
+              </div>
+
+              <div className="space-y-3">
+                <h2 className="text-base font-semibold text-white">4. Granice numeričkih tipova i preciznost</h2>
+                <div className="overflow-x-auto rounded-lg border border-slate-800/90 bg-[#0E131F]">
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead>
+                      <tr className="border-b border-slate-800 text-slate-400">
+                        <th className="px-4 py-2.5 font-medium">Tip</th>
+                        <th className="px-4 py-2.5 font-medium">Reprezentacija</th>
+                        <th className="px-4 py-2.5 font-medium">Ugrađene konstante / granice</th>
+                      </tr>
+                    </thead>
+                    <tbody className="tabular-nums">
+                      <tr className="border-b border-slate-800/50 text-slate-200">
+                        <td className="px-4 py-2.5 font-mono text-amber-300">cijeli</td>
+                        <td className="px-4 py-2.5">64-bitni označeni cijeli broj</td>
+                        <td className="px-4 py-2.5 font-mono">MIN_CIJELI = -9223372036854775808<br/>MAX_CIJELI = 9223372036854775807</td>
+                      </tr>
+                      <tr className="border-b border-slate-800/50 text-slate-200">
+                        <td className="px-4 py-2.5 font-mono text-amber-300">veliki_cijeli</td>
+                        <td className="px-4 py-2.5">Proizvoljna preciznost (BigInt)</td>
+                        <td className="px-4 py-2.5">Bez fiksnog limita opsega; za faktorijele, kriptografiju i velike brojeve</td>
+                      </tr>
+                      <tr className="border-b border-slate-800/50 text-slate-200">
+                        <td className="px-4 py-2.5 font-mono text-amber-300">decimalni</td>
+                        <td className="px-4 py-2.5">64-bit IEEE-754 (15–17 cifara)</td>
+                        <td className="px-4 py-2.5 font-mono">MAX_DECIMALNI (~1.79769e+308)<br/>MIN_DECIMALNI (~-1.79769e+308), EPSILON_DECIMALNI (~2.22e-16)</td>
+                      </tr>
+                      <tr className="text-slate-200">
+                        <td className="px-4 py-2.5 font-mono text-amber-300">dugi_decimalni</td>
+                        <td className="px-4 py-2.5">Proširena preciznost (long double)</td>
+                        <td className="px-4 py-2.5 font-mono">MAX_DUGI_DECIMALNI, EPSILON_DUGI_DECIMALNI</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              <div className="rounded-lg border border-slate-800/90 bg-[#0E131F] overflow-hidden">
+                <div className="flex items-center justify-between px-3.5 py-2 border-b border-slate-800/80 text-xs text-slate-400">
+                  <span className="font-mono">bos v0.2 — brzi primjer</span>
+                  <button
+                    onClick={() =>
+                      onInsertSnippet(
+                        'novosti_v02.bos',
+                        `fn faktorijel(n kao cijeli) vraća veliki_cijeli {\n    neka rez kao veliki_cijeli = 1\n    ponavljaj i od 2 do n {\n        rez = rez * veliki_cijeli(i)\n    }\n    vrati rez\n}\n\nneka brojac = 0\nbrojac++\nispisi "MAX_CIJELI = " + MAX_CIJELI\nispisi "30! = " + faktorijel(30)\nispisi "Brojač = " + brojac\n`
+                      )
+                    }
+                    className="text-amber-400 hover:text-amber-300 font-medium transition-colors"
+                  >
+                    Otvori u editoru
+                  </button>
+                </div>
+                <pre className="p-4 font-mono text-xs text-slate-200 overflow-x-auto leading-relaxed">
+{`fn faktorijel(n kao cijeli) vraća veliki_cijeli {
+    neka rez kao veliki_cijeli = 1
+    ponavljaj i od 2 do n {
+        rez = rez * veliki_cijeli(i)
+    }
+    vrati rez
+}
+
+neka brojac = 0
+brojac++
+ispisi "MAX_CIJELI = " + MAX_CIJELI
+ispisi "30! = " + faktorijel(30)
+ispisi "Brojač = " + brojac`}
                 </pre>
               </div>
             </div>

@@ -36,7 +36,9 @@ enum class TokenType {
 
     // Primitive & generic type keywords
     KwCijeli,       // cijeli
+    KwVelikiCijeli, // veliki_cijeli
     KwDecimalni,    // decimalni
+    KwDugiDecimalni,// dugi_decimalni
     KwTekst,        // tekst
     KwZnak,         // znak
     KwLogicki,      // logički / logicki
@@ -82,6 +84,8 @@ enum class TokenType {
     Star,           // *
     Slash,          // /
     Percent,        // %
+    PlusPlus,       // ++
+    MinusMinus,     // --
 
     Equal,          // =
     PlusEqual,      // +=
@@ -118,6 +122,8 @@ struct Token {
     int64_t intValue = 0;
     double floatValue = 0.0;
     char32_t charValue = 0;
+    long double longFloatValue = 0.0L;
+    bool intOverflow = false;
 };
 
 const char* tokenTypeName(TokenType type);

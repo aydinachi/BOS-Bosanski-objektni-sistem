@@ -1,9 +1,11 @@
 import express from 'express';
 import { createServer as createViteServer } from 'vite';
-import { spawn, execFileSync } from 'child_process';
+import { spawn, execFileSync, type ChildProcess } from 'child_process';
+import { StringDecoder } from 'string_decoder';
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
+import type { Writable } from 'stream';
 import { fileURLToPath } from 'url';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -147,7 +149,7 @@ async function startServer() {
       });
     }
     const r = await runBinary(BOS_BIN, ['verzija']);
-    res.json({ ok: r.exitCode === 0, versionText: r.stdout.trim() || 'BOS 0.1.0' });
+    res.json({ ok: r.exitCode === 0, versionText: r.stdout.trim() || 'BOS 0.2.0' });
   });
 
   // List workspace .bos files
@@ -207,6 +209,272 @@ async function startServer() {
     } catch {
       res.status(500).json({ ok: false, error: 'Greška pri brisanju datoteke.' });
     }
+  });
+
+  // Download a single workspace .bos file
+  app.get('/api/files/:name/download', (req, res) => {
+    const filePath = resolveWorkspaceFile(req.params.name);
+    if (!filePath || !fs.existsSync(filePath)) {
+      return res.status(404).json({ ok: false, error: 'Datoteka nije pronađena.' });
+    }
+    const safeName = path.basename(filePath);
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="${safeName}"`);
+    res.send(fs.readFileSync(filePath, 'utf8'));
+  });
+
+  // Download standalone C++17 BOS compiler + workspace project ZIP archive
+  app.get('/api/project/download', (req, res) => {
+    const candidates = [
+      'compiler',
+      'tests',
+      'examples',
+      'docs',
+      'workspace',
+      'Makefile',
+      'build.bat',
+      'build.sh',
+      'README.md',
+      'LICENSE',
+      'CONTRIBUTING.md',
+    ];
+    const existing = candidates.filter((entry) => fs.existsSync(path.join(ROOT_DIR, entry)));
+    if (existing.length === 0) {
+      return res.status(404).json({ ok: false, error: 'Izvorni kod projekta nije pronađen.' });
+    }
+
+    const zipName = `bos-projekat-${crypto.randomBytes(6).toString('hex')}.zip`;
+    const zipPath = path.join(RUNS_DIR, zipName);
+    fs.mkdirSync(RUNS_DIR, { recursive: true });
+
+    const pyScript = `
+import os, sys, zipfile
+root = sys.argv[1]
+out_zip = sys.argv[2]
+entries = sys.argv[3:]
+with zipfile.ZipFile(out_zip, 'w', compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
+    for entry in entries:
+        full = os.path.join(root, entry)
+        if os.path.isfile(full):
+            zf.write(full, entry)
+        elif os.path.isdir(full):
+            for dirpath, _, filenames in os.walk(full):
+                for fn in sorted(filenames):
+                    fp = os.path.join(dirpath, fn)
+                    rel = os.path.relpath(fp, root).replace(os.sep, '/')
+                    zf.write(fp, rel)
+`;
+
+    const zipProc = spawn('python3', ['-c', pyScript, ROOT_DIR, zipPath, ...existing], {
+      cwd: ROOT_DIR,
+      stdio: ['ignore', 'ignore', 'pipe'],
+      shell: false,
+    });
+
+    let errOut = '';
+    zipProc.stderr?.on('data', (chunk: Buffer) => {
+      errOut += chunk.toString('utf8');
+    });
+
+    zipProc.on('error', () => {
+      fs.rmSync(zipPath, { force: true });
+      if (!res.headersSent) {
+        res.status(500).json({ ok: false, error: 'Greška pri pakovanju ZIP arhive projekta.' });
+      }
+    });
+
+    zipProc.on('close', (code) => {
+      let zipBuf: Buffer | null = null;
+      try {
+        if (code === 0 && fs.existsSync(zipPath)) {
+          zipBuf = fs.readFileSync(zipPath);
+        }
+      } finally {
+        fs.rmSync(zipPath, { force: true });
+      }
+
+      if (!zipBuf || zipBuf.length < 4 || zipBuf[0] !== 0x50 || zipBuf[1] !== 0x4b) {
+        if (!res.headersSent) {
+          res.status(500).json({
+            ok: false,
+            error: errOut ? `Greška pri kreiranju ZIP arhive: ${errOut}` : 'Greška pri kreiranju ZIP arhive.',
+          });
+        }
+        return;
+      }
+
+      if (req.query?.format === 'base64') {
+        res.setHeader('Cache-Control', 'no-store');
+        return res.json({
+          ok: true,
+          filename: 'bos-projekat.zip',
+          size: zipBuf.length,
+          zipBase64: zipBuf.toString('base64'),
+        });
+      }
+
+      res.setHeader('Content-Type', 'application/zip');
+      res.setHeader('Content-Disposition', 'attachment; filename="bos-projekat.zip"');
+      res.setHeader('Content-Length', String(zipBuf.length));
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(200).send(zipBuf);
+    });
+  });
+
+  // Download BOS Visual Studio Code extension (.vsix)
+  app.get('/api/vscode/download', (req, res) => {
+    const extDir = path.join(ROOT_DIR, 'vscode-extension');
+    const srcTs = path.join(extDir, 'src', 'extension.ts');
+    const outJs = path.join(extDir, 'out', 'extension.js');
+    if (!fs.existsSync(extDir) || !fs.existsSync(srcTs)) {
+      return res.status(404).json({ ok: false, error: 'VS Code ekstenzija nije pronađena.' });
+    }
+
+    // Ensure compiled bundle out/extension.js is present and up-to-date
+    const esbuildBin = path.join(ROOT_DIR, 'node_modules', '.bin', 'esbuild');
+    try {
+      const needsBuild =
+        !fs.existsSync(outJs) ||
+        fs.statSync(srcTs).mtimeMs > fs.statSync(outJs).mtimeMs;
+      if (needsBuild && fs.existsSync(esbuildBin)) {
+        execFileSync(
+          esbuildBin,
+          [
+            srcTs,
+            '--bundle',
+            '--platform=node',
+            '--format=cjs',
+            '--external:vscode',
+            `--outfile=${outJs}`,
+          ],
+          { cwd: ROOT_DIR, stdio: 'pipe' }
+        );
+      }
+    } catch (err) {
+      return res.status(500).json({
+        ok: false,
+        error: `Greška pri kompajliranju VS Code ekstenzije: ${err instanceof Error ? err.message : String(err)}`,
+      });
+    }
+
+    if (!fs.existsSync(outJs)) {
+      return res.status(500).json({ ok: false, error: 'Kompajlirani paket ekstenzije nije pronađen.' });
+    }
+
+    const vsixName = `bos-jezik-${crypto.randomBytes(6).toString('hex')}.vsix`;
+    const vsixPath = path.join(RUNS_DIR, vsixName);
+    fs.mkdirSync(RUNS_DIR, { recursive: true });
+
+    const contentTypesXml = `<?xml version="1.0" encoding="utf-8"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default Extension=".json" ContentType="application/json"/>
+  <Default Extension=".js" ContentType="application/javascript"/>
+  <Default Extension=".md" ContentType="text/markdown"/>
+  <Default Extension=".txt" ContentType="text/plain"/>
+  <Default Extension=".vsixmanifest" ContentType="text/xml"/>
+</Types>
+`;
+
+    const vsixManifestXml = `<?xml version="1.0" encoding="utf-8"?>
+<PackageManifest Version="2.0.0" xmlns="http://schemas.microsoft.com/developer/vsx-schema/2011" xmlns:d="http://schemas.microsoft.com/developer/vsx-schema-design/2011">
+  <Metadata>
+    <Identity Language="en-US" Id="bos-jezik" Version="0.2.0" Publisher="bos-lang" />
+    <DisplayName>BOS — Bosanski objektni sistem</DisplayName>
+    <Description xml:space="preserve">Podrška za BOS v0.2 programski jezik u Visual Studio Code-u: bojenje sintakse, zagrade, snippeta, provjera koda, crvene greške kompajlera i pokretanje .bos programa.</Description>
+    <Categories>Programming Languages,Snippets,Linters</Categories>
+  </Metadata>
+  <Installation>
+    <InstallationTarget Id="Microsoft.VisualStudio.Code" />
+  </Installation>
+  <Dependencies />
+  <Assets>
+    <Asset Type="Microsoft.VisualStudio.Code.Manifest" Path="extension/package.json" Addressable="true" />
+    <Asset Type="Microsoft.VisualStudio.Services.Content.Details" Path="extension/README.md" Addressable="true" />
+  </Assets>
+</PackageManifest>
+`;
+
+    const pyScript = `
+import os, sys, zipfile
+ext_dir = sys.argv[1]
+out_vsix = sys.argv[2]
+content_types = sys.argv[3]
+manifest_xml = sys.argv[4]
+files = [
+    'package.json',
+    'language-configuration.json',
+    'README.md',
+    'syntaxes/bos.tmLanguage.json',
+    'snippets/bos.json',
+    'out/extension.js',
+]
+with zipfile.ZipFile(out_vsix, 'w', compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
+    zf.writestr('[Content_Types].xml', content_types)
+    zf.writestr('extension.vsixmanifest', manifest_xml)
+    for rel in files:
+        fp = os.path.join(ext_dir, rel)
+        if os.path.isfile(fp):
+            zf.write(fp, 'extension/' + rel)
+`;
+
+    const zipProc = spawn(
+      'python3',
+      ['-c', pyScript, extDir, vsixPath, contentTypesXml, vsixManifestXml],
+      {
+        cwd: ROOT_DIR,
+        stdio: ['ignore', 'ignore', 'pipe'],
+        shell: false,
+      }
+    );
+
+    let errOut = '';
+    zipProc.stderr?.on('data', (chunk: Buffer) => {
+      errOut += chunk.toString('utf8');
+    });
+
+    zipProc.on('error', () => {
+      fs.rmSync(vsixPath, { force: true });
+      if (!res.headersSent) {
+        res.status(500).json({ ok: false, error: 'Greška pri pakovanju .vsix paketa.' });
+      }
+    });
+
+    zipProc.on('close', (code) => {
+      let vsixBuf: Buffer | null = null;
+      try {
+        if (code === 0 && fs.existsSync(vsixPath)) {
+          vsixBuf = fs.readFileSync(vsixPath);
+        }
+      } finally {
+        fs.rmSync(vsixPath, { force: true });
+      }
+
+      if (!vsixBuf || vsixBuf.length < 4 || vsixBuf[0] !== 0x50 || vsixBuf[1] !== 0x4b) {
+        if (!res.headersSent) {
+          res.status(500).json({
+            ok: false,
+            error: errOut ? `Greška pri kreiranju .vsix paketa: ${errOut}` : 'Greška pri kreiranju .vsix paketa.',
+          });
+        }
+        return;
+      }
+
+      if (req.query?.format === 'base64') {
+        res.setHeader('Cache-Control', 'no-store');
+        return res.json({
+          ok: true,
+          filename: 'bos-jezik-0.2.0.vsix',
+          size: vsixBuf.length,
+          vsixBase64: vsixBuf.toString('base64'),
+        });
+      }
+
+      res.setHeader('Content-Type', 'application/vsix');
+      res.setHeader('Content-Disposition', 'attachment; filename="bos-jezik-0.2.0.vsix"');
+      res.setHeader('Content-Length', String(vsixBuf.length));
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(200).send(vsixBuf);
+    });
   });
 
   // Execute, Compile (.bosb), or Check a BOS program via the real C++17 compiler
@@ -331,12 +599,14 @@ async function startServer() {
           .join(safeDisplayName.replace(/\.bos$/, '.bosb'));
       }
 
-      // Attach compiled .bosb bytecode binary size & hex header preview
+      // Attach compiled .bosb bytecode binary size, base64 download payload, & hex header preview
       let bytecodeSize = 0;
       let bytecodeHexPreview = '';
+      let bytecodeBase64 = '';
       if (action === 'prevedi' && fs.existsSync(outPath)) {
         const buf = fs.readFileSync(outPath);
         bytecodeSize = buf.length;
+        bytecodeBase64 = buf.toString('base64');
         bytecodeHexPreview = Array.from(buf.subarray(0, 64))
           .map((b) => b.toString(16).padStart(2, '0').toUpperCase())
           .join(' ');
@@ -346,12 +616,429 @@ async function startServer() {
         ...parsed,
         bytecodeSize,
         bytecodeHexPreview,
+        bytecodeBase64,
         artifactName:
           action === 'prevedi' && parsed.ok ? safeDisplayName.replace(/\.bos$/, '.bosb') : '',
       });
     } finally {
       fs.rmSync(runDir, { recursive: true, force: true });
     }
+  });
+
+  // Interactive streaming session endpoints (real-time stdout + live stdin + debugger IPC)
+  interface InteractiveSession {
+    id: string;
+    runDir: string;
+    srcPath: string;
+    safeDisplayName: string;
+    child: ChildProcess;
+    isDebug: boolean;
+    debugPipe: Writable | null;
+    events: Array<{ event: string; data: unknown }>;
+    listeners: Set<express.Response>;
+    finished: boolean;
+    waitingInput: boolean;
+    pausedDebug: boolean;
+    timeoutHandle: NodeJS.Timeout | null;
+    cleanupHandle: NodeJS.Timeout | null;
+  }
+
+  const interactiveSessions = new Map<string, InteractiveSession>();
+
+  function emitSessionEvent(session: InteractiveSession, event: string, data: unknown) {
+    if (session.events.length < 2000) {
+      session.events.push({ event, data });
+    }
+    const payload = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
+    for (const listener of session.listeners) {
+      try {
+        listener.write(payload);
+      } catch {
+        session.listeners.delete(listener);
+      }
+    }
+  }
+
+  function resetSessionTimer(session: InteractiveSession, ms: number, reason: string) {
+    if (session.timeoutHandle) clearTimeout(session.timeoutHandle);
+    if (session.finished) return;
+    session.timeoutHandle = setTimeout(() => {
+      if (session.finished) return;
+      try {
+        session.child.kill('SIGKILL');
+      } catch {
+        // ignore
+      }
+      emitSessionEvent(session, 'done', {
+        ok: false,
+        command: 'pokreni',
+        backend: 'BOS Bytecode VM v0.1 (.bosb)',
+        elapsedMs: ms,
+        stepsExecuted: 0,
+        ast: '',
+        ir: '',
+        tokens: [],
+        diagnostics: [
+          {
+            level: 'greška',
+            stage: 'Greška izvršavanja',
+            code: 'R998',
+            file: session.safeDisplayName,
+            line: 1,
+            column: 1,
+            message: reason,
+            formatted: `${session.safeDisplayName}:1:1: Greška izvršavanja [R998]: ${reason}`,
+          },
+        ],
+      });
+      finalizeSession(session);
+    }, ms);
+  }
+
+  function finalizeSession(session: InteractiveSession) {
+    if (session.finished) return;
+    session.finished = true;
+    if (session.timeoutHandle) {
+      clearTimeout(session.timeoutHandle);
+      session.timeoutHandle = null;
+    }
+    for (const listener of session.listeners) {
+      try {
+        listener.end();
+      } catch {
+        // ignore
+      }
+    }
+    session.listeners.clear();
+    try {
+      fs.rmSync(session.runDir, { recursive: true, force: true });
+    } catch {
+      // ignore
+    }
+    session.cleanupHandle = setTimeout(() => {
+      interactiveSessions.delete(session.id);
+    }, 30000);
+  }
+
+  function normalizeSessionPayload(
+    session: InteractiveSession,
+    obj: Record<string, unknown>
+  ): Record<string, unknown> {
+    if (typeof obj.ast === 'string') {
+      obj.ast = obj.ast.split(session.srcPath).join(session.safeDisplayName);
+    }
+    if (typeof obj.ir === 'string') {
+      obj.ir = obj.ir.split(session.srcPath).join(session.safeDisplayName);
+    }
+    if (Array.isArray(obj.diagnostics)) {
+      obj.diagnostics = obj.diagnostics.map((d: Record<string, unknown>) => ({
+        ...d,
+        file: session.safeDisplayName,
+        formatted:
+          typeof d.formatted === 'string'
+            ? d.formatted.split(session.srcPath).join(session.safeDisplayName)
+            : d.formatted,
+      }));
+    }
+    return obj;
+  }
+
+  app.post('/api/bos/session', (req, res) => {
+    if (!ensureBinariesReady()) {
+      return res.status(503).json({
+        ok: false,
+        error: 'BOS kompajler (bin/bos) nije dostupan.',
+      });
+    }
+
+    const code = typeof req.body?.code === 'string' ? req.body.code : '';
+    const initialStdin = typeof req.body?.stdin === 'string' ? req.body.stdin : '';
+    const rawName = typeof req.body?.filename === 'string' ? req.body.filename : 'program.bos';
+    const safeDisplayName = VALID_FILENAME_RE.test(rawName.trim()) ? rawName.trim() : 'program.bos';
+    const isDebug = req.body?.mode === 'debug';
+    const rawBps: number[] = Array.isArray(req.body?.breakpoints)
+      ? req.body.breakpoints.filter((n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n > 0)
+      : [];
+    const stopOnEntry = Boolean(req.body?.stopOnEntry) || (isDebug && rawBps.length === 0);
+
+    const sessionId = crypto.randomBytes(8).toString('hex');
+    const runDir = path.join(RUNS_DIR, sessionId);
+    fs.mkdirSync(runDir, { recursive: true });
+    const srcPath = path.join(runDir, safeDisplayName);
+    fs.writeFileSync(srcPath, code, 'utf8');
+
+    ensureExecutable(BOS_BIN);
+    const args = ['pokreni', srcPath, isDebug ? '--debug-ide' : '--interactive-ide', '--sandbox-dir', SANDBOX_DIR];
+    if (isDebug) {
+      args.push('--debug-fd', '3');
+      if (rawBps.length > 0) {
+        args.push('--breakpoints', rawBps.join(','));
+      }
+      if (stopOnEntry) {
+        args.push('--stop-on-entry');
+      }
+    }
+
+    const child = spawn(BOS_BIN, args, {
+      cwd: ROOT_DIR,
+      stdio: isDebug ? ['pipe', 'pipe', 'pipe', 'pipe'] : ['pipe', 'pipe', 'pipe'],
+      shell: false,
+    });
+
+    const debugPipe = isDebug && child.stdio[3] ? (child.stdio[3] as Writable) : null;
+
+    const session: InteractiveSession = {
+      id: sessionId,
+      runDir,
+      srcPath,
+      safeDisplayName,
+      child,
+      isDebug,
+      debugPipe,
+      events: [],
+      listeners: new Set(),
+      finished: false,
+      waitingInput: false,
+      pausedDebug: false,
+      timeoutHandle: null,
+      cleanupHandle: null,
+    };
+    interactiveSessions.set(sessionId, session);
+
+    resetSessionTimer(
+      session,
+      10000,
+      'Izvršavanje programa je prekinuto zbog vremenskog ograničenja (10s).'
+    );
+
+    const stdoutDecoder = new StringDecoder('utf8');
+    const stderrDecoder = new StringDecoder('utf8');
+    let stderrBuffer = '';
+    let sentDone = false;
+
+    child.stdout?.on('data', (chunk: Buffer) => {
+      const text = stdoutDecoder.write(chunk);
+      if (text) {
+        emitSessionEvent(session, 'stdout', { text });
+      }
+    });
+
+    child.stderr?.on('data', (chunk: Buffer) => {
+      stderrBuffer += stderrDecoder.write(chunk);
+      let nlIdx: number;
+      while ((nlIdx = stderrBuffer.indexOf('\n')) !== -1) {
+        const line = stderrBuffer.slice(0, nlIdx);
+        stderrBuffer = stderrBuffer.slice(nlIdx + 1);
+        if (line.startsWith('@@BOS_META@@')) {
+          try {
+            const meta = JSON.parse(line.slice('@@BOS_META@@'.length));
+            emitSessionEvent(session, 'meta', normalizeSessionPayload(session, meta));
+          } catch {
+            // ignore malformed meta
+          }
+        } else if (line.startsWith('@@BOS_DEBUG_PAUSED@@')) {
+          try {
+            const paused = JSON.parse(line.slice('@@BOS_DEBUG_PAUSED@@'.length));
+            session.pausedDebug = true;
+            resetSessionTimer(
+              session,
+              600000,
+              'Debug sesija je zatvorena zbog neaktivnosti (10 min).'
+            );
+            emitSessionEvent(session, 'debug_paused', paused);
+          } catch {
+            // ignore malformed pause event
+          }
+        } else if (line.startsWith('@@BOS_WAIT_INPUT@@')) {
+          const tagStr = line.slice('@@BOS_WAIT_INPUT@@'.length).trim();
+          const typeTag = Number.parseInt(tagStr, 10) || 0;
+          session.waitingInput = true;
+          resetSessionTimer(
+            session,
+            120000,
+            'Sesija je zatvorena zbog neaktivnosti pri čekanju na unos (120s).'
+          );
+          emitSessionEvent(session, 'wait_input', { typeTag });
+        } else if (line.startsWith('@@BOS_DONE@@')) {
+          try {
+            const done = JSON.parse(line.slice('@@BOS_DONE@@'.length));
+            sentDone = true;
+            session.pausedDebug = false;
+            emitSessionEvent(session, 'done', normalizeSessionPayload(session, done));
+          } catch {
+            // ignore malformed done
+          }
+        } else if (line.trim()) {
+          emitSessionEvent(session, 'stderr', { text: line + '\n' });
+        }
+      }
+    });
+
+    child.on('error', (err) => {
+      if (!sentDone) {
+        sentDone = true;
+        emitSessionEvent(session, 'done', {
+          ok: false,
+          command: 'pokreni',
+          backend: 'BOS Bytecode VM v0.2 (.bosb)',
+          elapsedMs: 0,
+          stepsExecuted: 0,
+          ast: '',
+          ir: '',
+          tokens: [],
+          diagnostics: [],
+          error: err.message,
+        });
+      }
+      finalizeSession(session);
+    });
+
+    child.on('close', (exitCode) => {
+      const remOut = stdoutDecoder.end();
+      if (remOut) {
+        emitSessionEvent(session, 'stdout', { text: remOut });
+      }
+      const remErr = stderrBuffer + stderrDecoder.end();
+      if (remErr.startsWith('@@BOS_DONE@@')) {
+        try {
+          const done = JSON.parse(remErr.slice('@@BOS_DONE@@'.length).trim());
+          sentDone = true;
+          emitSessionEvent(session, 'done', normalizeSessionPayload(session, done));
+        } catch {
+          // ignore
+        }
+      }
+      if (!sentDone) {
+        sentDone = true;
+        emitSessionEvent(session, 'done', {
+          ok: exitCode === 0,
+          command: 'pokreni',
+          backend: 'BOS Bytecode VM v0.2 (.bosb)',
+          elapsedMs: 0,
+          stepsExecuted: 0,
+          ast: '',
+          ir: '',
+          tokens: [],
+          diagnostics: [],
+        });
+      }
+      finalizeSession(session);
+    });
+
+    if (initialStdin.length > 0) {
+      const normalized = initialStdin.endsWith('\n') ? initialStdin : initialStdin + '\n';
+      child.stdin?.write(normalized, 'utf8');
+    }
+
+    res.json({ ok: true, sessionId });
+  });
+
+  app.get('/api/bos/session/:id/stream', (req, res) => {
+    const session = interactiveSessions.get(req.params.id);
+    if (!session) {
+      return res.status(404).json({ ok: false, error: 'Sesija nije pronađena.' });
+    }
+
+    res.setHeader('Content-Type', 'text/event-stream');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.flushHeaders?.();
+
+    for (const ev of session.events) {
+      res.write(`event: ${ev.event}\ndata: ${JSON.stringify(ev.data)}\n\n`);
+    }
+
+    if (session.finished) {
+      res.end();
+      return;
+    }
+
+    session.listeners.add(res);
+    req.on('close', () => {
+      session.listeners.delete(res);
+    });
+  });
+
+  app.post('/api/bos/session/:id/input', (req, res) => {
+    const session = interactiveSessions.get(req.params.id);
+    if (!session || session.finished) {
+      return res.status(404).json({ ok: false, error: 'Program više nije aktivan.' });
+    }
+    const data = typeof req.body?.data === 'string' ? req.body.data : '';
+    session.waitingInput = false;
+    resetSessionTimer(
+      session,
+      10000,
+      'Izvršavanje programa je prekinuto zbog vremenskog ograničenja (10s).'
+    );
+    try {
+      session.child.stdin?.write(data, 'utf8');
+      res.json({ ok: true });
+    } catch {
+      res.status(500).json({ ok: false, error: 'Greška pri slanju ulaza programu.' });
+    }
+  });
+
+  app.post('/api/bos/session/:id/debug', (req, res) => {
+    const session = interactiveSessions.get(req.params.id);
+    if (!session || session.finished || !session.debugPipe) {
+      return res.status(404).json({ ok: false, error: 'Debug sesija nije aktivna.' });
+    }
+    const cmd = req.body?.command;
+    if (cmd === 'breakpoints') {
+      const bps: number[] = Array.isArray(req.body?.breakpoints)
+        ? req.body.breakpoints.filter((n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n > 0)
+        : [];
+      try {
+        session.debugPipe.write(`bp:${bps.join(',')}\n`, 'utf8');
+        return res.json({ ok: true });
+      } catch {
+        return res.status(500).json({ ok: false, error: 'Greška pri slanju breakpointa.' });
+      }
+    }
+    if (cmd !== 'continue' && cmd !== 'step' && cmd !== 'stop') {
+      return res.status(400).json({ ok: false, error: 'Nepoznata debugger komanda.' });
+    }
+    session.pausedDebug = false;
+    resetSessionTimer(
+      session,
+      10000,
+      'Izvršavanje programa je prekinuto zbog vremenskog ograničenja (10s).'
+    );
+    try {
+      session.debugPipe.write(`${cmd}\n`, 'utf8');
+      res.json({ ok: true });
+    } catch {
+      res.status(500).json({ ok: false, error: 'Greška pri slanju komande debuggeru.' });
+    }
+  });
+
+  app.post('/api/bos/session/:id/stop', (req, res) => {
+    const session = interactiveSessions.get(req.params.id);
+    if (!session) {
+      return res.json({ ok: true });
+    }
+    if (!session.finished) {
+      try {
+        session.child.kill('SIGKILL');
+      } catch {
+        // ignore
+      }
+      emitSessionEvent(session, 'done', {
+        ok: false,
+        command: 'pokreni',
+        backend: 'BOS Bytecode VM v0.1 (.bosb)',
+        elapsedMs: 0,
+        stepsExecuted: 0,
+        ast: '',
+        ir: '',
+        tokens: [],
+        diagnostics: [],
+        error: 'Izvršavanje programa je zaustavljeno od strane korisnika.',
+      });
+      finalizeSession(session);
+    }
+    res.json({ ok: true });
   });
 
   // Run real C++ automated test suite

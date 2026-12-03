@@ -36,21 +36,22 @@ Rezultat: 70
 
 ---
 
-## Mogućnosti (v0.1)
+## Mogućnosti (v0.2)
 
 - **Puna UTF-8 podrška** za bosanska slova (`č, ć, ž, š, đ, Č, Ć, Ž, Š, Đ`) u ključnim riječima, identifikatorima, tekstovima i standardnoj biblioteci.
-- **Statički sistem tipova sa inferencijom**: `cijeli`, `decimalni`, `tekst`, `znak`, `logički`, `prazno`, te generičke kolekcije `niz<T>`, `lista<T>`, `rjecnik<K, V>`.
-- **Kontrola toka**: `ako / inače ako / inače / kraj`, `ponavljaj ... od ... do`, `za svaki ... u`, `dok ... radi`, `prekini`, `nastavi`, logički operatori `i`, `ili`, `ne` (sa kratkim spojem).
+- **Statički sistem tipova sa inferencijom**: `cijeli`, `veliki_cijeli` (proizvoljna preciznost), `decimalni`, `dugi_decimalni` (`long double`), `tekst`, `znak`, `logički`, `prazno`, te generičke kolekcije `niz<T>`, `lista<T>`, `rjecnik<K, V>`, uz ugrađene granice tipova (`MAX_CIJELI`, `MIN_CIJELI`, `MAX_DECIMALNI`, `MIN_DECIMALNI`, `EPSILON_DECIMALNI`, `MAX_DUGI_DECIMALNI`, `EPSILON_DUGI_DECIMALNI`) i eksplicitne konverzije.
+- **Fleksibilna sintaksa**: podrška za blokove sa `kraj` ili `{ ... }`, skraćeni sinonim `fn` za `funkcija`, te prefiksni/postfiksni operatori `++` i `--`.
+- **Kontrola toka**: `ako / inače ako / inače`, `ponavljaj ... od ... do`, `za svaki ... u`, `dok`, `prekini`, `nastavi`, logički operatori `i`, `ili`, `ne` (sa kratkim spojem).
 - **Funkcije i rekurzija**: parametri, povratni tipovi (`vraća`), lokalni opseg, rekurzivni pozivi.
 - **Strukture i objektno-orijentisano programiranje**: `zapis`, `klasa`, konstruktori (`konstruktor`), `ovaj`, kontrola pristupa (`javno:`, `privatno:`) provjerena u fazi kompajliranja i nasljeđivanje (`nasljeduje`).
-- **Obrada grešaka**: `pokusaj / uhvati greska / kraj`, `baci`, hvatanje dijeljenja sa nulom, indeksa izvan opsega i I/O grešaka preko `greska.poruka` i `greska.kod`.
+- **Obrada grešaka**: `pokusaj / uhvati greska`, `baci`, hvatanje dijeljenja sa nulom, indeksa izvan opsega i I/O grešaka preko `greska.poruka` i `greska.kod`.
 - **Standardna biblioteka**:
-  - `matematika`: `apsolutno`, `korijen`, `stepen`, `minimum`, `maksimum`, `PI`, `E`
+  - `matematika`: `apsolutno`, `korijen`, `stepen`, `minimum`, `maksimum`, `PI`, `E`, te konstante granica tipova
   - `tekst`: `duzina`, `veliko`, `malo`, `sadrzi` (UTF-8 svjestan za bosanska slova)
   - `kolekcije`: `lista`, `niz`, `dodaj`, `ukloni`, `velicina`
   - `datoteke`: `otvori`, `procitaj`, `zapisi`, `zatvori`
-- **Binarni bajtkod (`.bosb`) i VM**: `bos prevedi` generiše kompajliranu `.bosb` bajtkod datoteku koju `bos pokreni` može direktno izvršiti bez ponovnog parsiranja izvora.
-- **BOS Studio (Web IDE)**: Monaco editor sa prilagođenim BOS označavanjem sintakse, više tabova, radnim prostorom, klikabilnom dijagnostikom na bosanskom jeziku, pregledom tokena, AST-a i IR bajtkoda, te ugrađenim pokretačem C++17 testova.
+- **Binarni bajtkod (`.bosb`), VM i Debugger**: `bos prevedi` generiše kompajliranu `.bosb` bajtkod datoteku, a VM podržava izvorne breakpointe, korak-po-korak izvršavanje i pregled steka i promjenljivih.
+- **BOS Studio (Web IDE)**: Monaco editor sa breakpointima i prilagođenim BOS označavanjem sintakse, interaktivnim terminalom za `učitaj`, debuggerom, preuzimanjem `.bos`/`.bosb`/projekta, te ugrađenim pokretačem C++17 testova.
 
 ---
 
@@ -63,7 +64,7 @@ Rezultat: 70
   → Semantički analizator i provjera tipova (compiler/semantic, compiler/types)
   → IR bajtkod generator (compiler/ir)
   → [prevedi] Binarni .bosb format (compiler/backend/bytecode_format)
-  → [pokreni] BOS Bajtkod VM (compiler/backend/vm) + Standardna biblioteka (compiler/runtime)
+  → [pokreni] BOS Bajtkod VM (compiler/backend/vm) + Debugger + Standardna biblioteka (compiler/runtime)
 ```
 
 ---
@@ -78,7 +79,7 @@ Rezultat: 70
 
 ```bash
 make          # Gradi ./bin/bos
-make test     # Gradi i pokreće svih 21 automatskih testova (./bin/bos_tests)
+make test     # Gradi i pokreće svih 25 automatskih testova (./bin/bos_tests)
 ```
 
 ### 2. Korištenje BOS CLI-a

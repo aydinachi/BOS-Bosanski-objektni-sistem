@@ -14,6 +14,7 @@ CORE_SRCS := \
 	compiler/semantic/analyzer.cpp \
 	compiler/ir/ir.cpp \
 	compiler/ir/ir_generator.cpp \
+	compiler/runtime/bigint.cpp \
 	compiler/runtime/value.cpp \
 	compiler/runtime/stdlib.cpp \
 	compiler/backend/bytecode_format.cpp \

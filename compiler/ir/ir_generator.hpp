@@ -35,6 +35,9 @@ private:
     uint8_t typeToDefaultTag(const TypePtr& type) const;
     int32_t typeToInputTag(const TypePtr& type) const;
     void emitDefaultValue(const TypePtr& type, int32_t line);
+    void emitNumericWideningIfNeeded(const TypePtr& targetType, const TypePtr& exprType, int32_t line);
+    void emitUnitConst(const TypePtr& type, int32_t line);
+    bool emitBuiltinGlobalConst(const std::string& name, int32_t line);
 
     void registerMetadata(const Program& program);
     void compileFunction(const FuncDeclStmt& fn, int32_t funcIndex, const std::string& ownerClass);
@@ -49,6 +52,7 @@ private:
     int32_t curFuncIdx_ = 0;
     bool inTopLevel_ = true;
     std::string curClass_;
+    TypePtr curReturnType_;
 
     std::unordered_map<std::string, int32_t> globalMap_;
     std::vector<std::unordered_map<std::string, int32_t>> localScopes_;

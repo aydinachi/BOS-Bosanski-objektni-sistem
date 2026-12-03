@@ -5,6 +5,7 @@
 #include <cmath>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <sstream>
 
 namespace fs = std::filesystem;
@@ -107,6 +108,13 @@ Value StandardLibrary::getModuleConstant(const std::string& moduleName,
     if (moduleName == "matematika") {
         if (constName == "PI") return Value::decimalni(3.14159265358979323846);
         if (constName == "E") return Value::decimalni(2.71828182845904523536);
+        if (constName == "MAX_CIJELI") return Value::cijeli(std::numeric_limits<int64_t>::max());
+        if (constName == "MIN_CIJELI") return Value::cijeli(std::numeric_limits<int64_t>::min());
+        if (constName == "MAX_DECIMALNI") return Value::decimalni(std::numeric_limits<double>::max());
+        if (constName == "MIN_DECIMALNI") return Value::decimalni(std::numeric_limits<double>::lowest());
+        if (constName == "EPSILON_DECIMALNI") return Value::decimalni(std::numeric_limits<double>::epsilon());
+        if (constName == "MAX_DUGI_DECIMALNI") return Value::dugiDecimalni(std::numeric_limits<long double>::max());
+        if (constName == "EPSILON_DUGI_DECIMALNI") return Value::dugiDecimalni(std::numeric_limits<long double>::epsilon());
     }
     throw BosRuntimeException("Nepoznata konstanta '" + moduleName + "." + constName + "'.", 104);
 }
@@ -118,31 +126,53 @@ Value StandardLibrary::callModuleFunction(const std::string& moduleName,
         if (funcName == "apsolutno") {
             if (args.size() != 1) throw BosRuntimeException("matematika.apsolutno očekuje 1 argument.", 105);
             if (args[0].kind == ValueKind::Cijeli) return Value::cijeli(std::llabs(args[0].intVal));
+            if (args[0].kind == ValueKind::VelikiCijeli) return Value::velikiCijeli(args[0].bigIntVal.abs());
+            if (args[0].kind == ValueKind::DugiDecimalni) return Value::dugiDecimalni(std::fabs(args[0].longFloatVal));
             return Value::decimalni(std::fabs(args[0].asNumber()));
         }
         if (funcName == "korijen") {
             if (args.size() != 1) throw BosRuntimeException("matematika.korijen očekuje 1 argument.", 105);
+            if (args[0].kind == ValueKind::DugiDecimalni) {
+                long double x = args[0].longFloatVal;
+                if (x < 0.0L) throw BosRuntimeException("Kvadratni korijen negativnog broja nije definisan.", 106);
+                return Value::dugiDecimalni(std::sqrt(x));
+            }
             double x = args[0].asNumber();
             if (x < 0.0) throw BosRuntimeException("Kvadratni korijen negativnog broja nije definisan.", 106);
             return Value::decimalni(std::sqrt(x));
         }
         if (funcName == "stepen") {
             if (args.size() != 2) throw BosRuntimeException("matematika.stepen očekuje 2 argumenta.", 105);
+            if (args[0].kind == ValueKind::DugiDecimalni || args[1].kind == ValueKind::DugiDecimalni) {
+                return Value::dugiDecimalni(std::pow(args[0].asLongDouble(), args[1].asLongDouble()));
+            }
             return Value::decimalni(std::pow(args[0].asNumber(), args[1].asNumber()));
         }
         if (funcName == "minimum") {
             if (args.size() != 2) throw BosRuntimeException("matematika.minimum očekuje 2 argumenta.", 105);
-            if (args[0].kind == ValueKind::Cijeli && args[1].kind == ValueKind::Cijeli) {
-                return Value::cijeli(std::min(args[0].intVal, args[1].intVal));
+            if (args[0].kind == ValueKind::DugiDecimalni || args[1].kind == ValueKind::DugiDecimalni) {
+                return Value::dugiDecimalni(std::min(args[0].asLongDouble(), args[1].asLongDouble()));
             }
-            return Value::decimalni(std::min(args[0].asNumber(), args[1].asNumber()));
+            if (args[0].kind == ValueKind::Decimalni || args[1].kind == ValueKind::Decimalni) {
+                return Value::decimalni(std::min(args[0].asNumber(), args[1].asNumber()));
+            }
+            if (args[0].kind == ValueKind::VelikiCijeli || args[1].kind == ValueKind::VelikiCijeli) {
+                return Value::velikiCijeli(std::min(args[0].asBigInt(), args[1].asBigInt()));
+            }
+            return Value::cijeli(std::min(args[0].intVal, args[1].intVal));
         }
         if (funcName == "maksimum") {
             if (args.size() != 2) throw BosRuntimeException("matematika.maksimum očekuje 2 argumenta.", 105);
-            if (args[0].kind == ValueKind::Cijeli && args[1].kind == ValueKind::Cijeli) {
-                return Value::cijeli(std::max(args[0].intVal, args[1].intVal));
+            if (args[0].kind == ValueKind::DugiDecimalni || args[1].kind == ValueKind::DugiDecimalni) {
+                return Value::dugiDecimalni(std::max(args[0].asLongDouble(), args[1].asLongDouble()));
             }
-            return Value::decimalni(std::max(args[0].asNumber(), args[1].asNumber()));
+            if (args[0].kind == ValueKind::Decimalni || args[1].kind == ValueKind::Decimalni) {
+                return Value::decimalni(std::max(args[0].asNumber(), args[1].asNumber()));
+            }
+            if (args[0].kind == ValueKind::VelikiCijeli || args[1].kind == ValueKind::VelikiCijeli) {
+                return Value::velikiCijeli(std::max(args[0].asBigInt(), args[1].asBigInt()));
+            }
+            return Value::cijeli(std::max(args[0].intVal, args[1].intVal));
         }
         throw BosRuntimeException("Nepoznata funkcija 'matematika." + funcName + "'.", 104);
     }

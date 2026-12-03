@@ -8,7 +8,9 @@ namespace bos {
 
 enum class TypeKind {
     Cijeli,
+    VelikiCijeli,
     Decimalni,
+    DugiDecimalni,
     Tekst,
     Znak,
     Logicki,
@@ -34,7 +36,12 @@ struct Type {
     std::vector<TypePtr> typeArgs;     // For Niz<T>, Lista<T>, Rjecnik<K, V>
 
     bool isNumeric() const {
-        return kind == TypeKind::Cijeli || kind == TypeKind::Decimalni;
+        return kind == TypeKind::Cijeli || kind == TypeKind::VelikiCijeli ||
+               kind == TypeKind::Decimalni || kind == TypeKind::DugiDecimalni;
+    }
+
+    bool isIntegral() const {
+        return kind == TypeKind::Cijeli || kind == TypeKind::VelikiCijeli;
     }
 
     bool isError() const { return kind == TypeKind::Error; }
@@ -44,7 +51,9 @@ struct Type {
     bool equals(const Type& other) const;
 
     static TypePtr cijeli();
+    static TypePtr velikiCijeli();
     static TypePtr decimalni();
+    static TypePtr dugiDecimalni();
     static TypePtr tekst();
     static TypePtr znak();
     static TypePtr logicki();

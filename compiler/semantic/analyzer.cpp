@@ -1,11 +1,25 @@
 #include "semantic/analyzer.hpp"
 
+#include <limits>
 #include <unordered_set>
 
 namespace bos {
 
 SemanticAnalyzer::SemanticAnalyzer(DiagnosticEngine& diagnostics)
-    : diagnostics_(diagnostics) {}
+    : diagnostics_(diagnostics) {
+    registerBuiltinConstants();
+}
+
+void SemanticAnalyzer::registerBuiltinConstants() {
+    SourceLocation builtinLoc{"<ugradjeno>", 0, 0};
+    symbols_.declare(Symbol{"MAX_CIJELI", Type::cijeli(), true, builtinLoc});
+    symbols_.declare(Symbol{"MIN_CIJELI", Type::cijeli(), true, builtinLoc});
+    symbols_.declare(Symbol{"MAX_DECIMALNI", Type::decimalni(), true, builtinLoc});
+    symbols_.declare(Symbol{"MIN_DECIMALNI", Type::decimalni(), true, builtinLoc});
+    symbols_.declare(Symbol{"EPSILON_DECIMALNI", Type::decimalni(), true, builtinLoc});
+    symbols_.declare(Symbol{"MAX_DUGI_DECIMALNI", Type::dugiDecimalni(), true, builtinLoc});
+    symbols_.declare(Symbol{"EPSILON_DUGI_DECIMALNI", Type::dugiDecimalni(), true, builtinLoc});
+}
 
 void SemanticAnalyzer::analyze(Program& program) {
     registerTypeNames(program);
@@ -20,7 +34,9 @@ void SemanticAnalyzer::analyze(Program& program) {
 TypePtr SemanticAnalyzer::resolveTypeAnnotation(const TypeAnnotation& ann) {
     if (ann.name == "<greska>") return Type::error();
     if (ann.name == "cijeli") return Type::cijeli();
+    if (ann.name == "veliki_cijeli") return Type::velikiCijeli();
     if (ann.name == "decimalni") return Type::decimalni();
+    if (ann.name == "dugi_decimalni") return Type::dugiDecimalni();
     if (ann.name == "tekst") return Type::tekst();
     if (ann.name == "znak") return Type::znak();
     if (ann.name == "logički" || ann.name == "logicki") return Type::logicki();
@@ -72,8 +88,15 @@ bool SemanticAnalyzer::isAssignable(const TypePtr& target, const TypePtr& source
     if (target->isAny() || source->isAny()) return true;
     if (target->equals(*source)) return true;
 
-    // Allow cijeli -> decimalni widening
+    // Allow numeric widenings
+    if (target->kind == TypeKind::VelikiCijeli && source->kind == TypeKind::Cijeli) {
+        return true;
+    }
     if (target->kind == TypeKind::Decimalni && source->kind == TypeKind::Cijeli) {
+        return true;
+    }
+    if (target->kind == TypeKind::DugiDecimalni &&
+        (source->kind == TypeKind::Cijeli || source->kind == TypeKind::VelikiCijeli || source->kind == TypeKind::Decimalni)) {
         return true;
     }
     // Allow derived class -> base class assignment
@@ -582,13 +605,23 @@ void SemanticAnalyzer::analyzeClassBody(ClassDeclStmt& cl) {
 // ===================== Expression Analysis =====================
 
 TypePtr SemanticAnalyzer::analyzeExpr(Expr& expr, TypePtr expectedType) {
-    if (dynamic_cast<IntLiteralExpr*>(&expr)) {
-        expr.inferredType = Type::cijeli();
-        return expr.inferredType;
+    if (auto* intLit = dynamic_cast<IntLiteralExpr*>(&expr)) {
+        if (expectedType && expectedType->kind == TypeKind::VelikiCijeli) {
+            intLit->inferredType = Type::velikiCijeli();
+        } else if (intLit->overflowsInt64) {
+            intLit->inferredType = Type::velikiCijeli();
+        } else {
+            intLit->inferredType = Type::cijeli();
+        }
+        return intLit->inferredType;
     }
-    if (dynamic_cast<FloatLiteralExpr*>(&expr)) {
-        expr.inferredType = Type::decimalni();
-        return expr.inferredType;
+    if (auto* fltLit = dynamic_cast<FloatLiteralExpr*>(&expr)) {
+        if (expectedType && expectedType->kind == TypeKind::DugiDecimalni) {
+            fltLit->inferredType = Type::dugiDecimalni();
+        } else {
+            fltLit->inferredType = Type::decimalni();
+        }
+        return fltLit->inferredType;
     }
     if (dynamic_cast<StringLiteralExpr*>(&expr)) {
         expr.inferredType = Type::tekst();
@@ -650,7 +683,20 @@ TypePtr SemanticAnalyzer::analyzeExpr(Expr& expr, TypePtr expectedType) {
         return id->inferredType;
     }
     if (auto* un = dynamic_cast<UnaryExpr*>(&expr)) {
-        TypePtr opType = analyzeExpr(*un->operand);
+        if (un->op == UnaryOp::Negate) {
+            if (auto* innerInt = dynamic_cast<IntLiteralExpr*>(un->operand.get())) {
+                if (innerInt->rawLexeme == "9223372036854775808" &&
+                    (!expectedType || expectedType->kind == TypeKind::Cijeli)) {
+                    innerInt->value = std::numeric_limits<int64_t>::min();
+                    innerInt->overflowsInt64 = false;
+                    innerInt->inferredType = Type::cijeli();
+                    un->inferredType = Type::cijeli();
+                    return un->inferredType;
+                }
+            }
+        }
+        TypePtr opHint = (un->op == UnaryOp::Not) ? nullptr : expectedType;
+        TypePtr opType = analyzeExpr(*un->operand, opHint);
         if (opType->isError()) {
             un->inferredType = Type::error();
             return un->inferredType;
@@ -666,7 +712,7 @@ TypePtr SemanticAnalyzer::analyzeExpr(Expr& expr, TypePtr expectedType) {
         } else {
             if (!opType->isNumeric()) {
                 diagnostics_.error(DiagnosticStage::Semantic, un->location,
-                                   "Unarni operator zahtijeva numerički tip ('cijeli' ili 'decimalni'), ali je dobijen '" + opType->toString() + "'.", "S050");
+                                   "Unarni operator zahtijeva numerički tip, ali je dobijen '" + opType->toString() + "'.", "S050");
                 un->inferredType = Type::error();
             } else {
                 un->inferredType = opType;
@@ -674,13 +720,75 @@ TypePtr SemanticAnalyzer::analyzeExpr(Expr& expr, TypePtr expectedType) {
         }
         return un->inferredType;
     }
+    if (auto* inc = dynamic_cast<IncDecExpr*>(&expr)) {
+        TypePtr targetType = Type::error();
+        if (auto* id = dynamic_cast<IdentifierExpr*>(inc->target.get())) {
+            const Symbol* sym = symbols_.lookup(id->name);
+            if (sym) {
+                if (sym->isConst) {
+                    diagnostics_.error(DiagnosticStage::Semantic, inc->location,
+                                       "Nije moguće mijenjati vrijednost konstante '" + id->name + "'.", "S025");
+                }
+                targetType = sym->type;
+                id->inferredType = targetType;
+            } else if (!currentClass_.empty()) {
+                const FieldInfo* f = symbols_.resolveClassField(currentClass_, id->name);
+                if (f) {
+                    if (f->visibility == Visibility::Privatno && f->ownerClass != currentClass_) {
+                        diagnostics_.error(DiagnosticStage::Semantic, inc->location,
+                                           "Greška pristupa: polje '" + id->name + "' klase '" + f->ownerClass + "' je privatno.", "S026");
+                    }
+                    id->resolvedAsSelfField = true;
+                    targetType = f->type;
+                    id->inferredType = targetType;
+                } else {
+                    diagnostics_.error(DiagnosticStage::Semantic, inc->location,
+                                       "Nedefinisana promjenljiva '" + id->name + "'.", "S027");
+                }
+            } else {
+                diagnostics_.error(DiagnosticStage::Semantic, inc->location,
+                                   "Nedefinisana promjenljiva '" + id->name + "'.", "S027");
+            }
+        } else {
+            targetType = analyzeExpr(*inc->target);
+        }
+
+        if (!targetType->isError() && !targetType->isNumeric()) {
+            diagnostics_.error(DiagnosticStage::Semantic, inc->location,
+                               std::string("Operator '") + (inc->isIncrement ? "++" : "--")
+                               + "' zahtijeva numerički tip, ali je dobijen '" + targetType->toString() + "'.", "S115");
+            inc->inferredType = Type::error();
+        } else {
+            inc->inferredType = targetType;
+        }
+        return inc->inferredType;
+    }
     if (auto* bin = dynamic_cast<BinaryExpr*>(&expr)) {
-        TypePtr lt = analyzeExpr(*bin->left);
-        TypePtr rt = analyzeExpr(*bin->right);
+        TypePtr arithHint = nullptr;
+        if (expectedType && expectedType->isNumeric() &&
+            (bin->op == BinaryOp::Add || bin->op == BinaryOp::Sub || bin->op == BinaryOp::Mul ||
+             bin->op == BinaryOp::Div || bin->op == BinaryOp::Mod)) {
+            arithHint = expectedType;
+        }
+        TypePtr lt = analyzeExpr(*bin->left, arithHint);
+        TypePtr rt = analyzeExpr(*bin->right, arithHint);
         if (lt->isError() || rt->isError()) {
             bin->inferredType = Type::error();
             return bin->inferredType;
         }
+
+        auto promoteNumeric = [](const TypePtr& a, const TypePtr& b) -> TypePtr {
+            if (a->kind == TypeKind::DugiDecimalni || b->kind == TypeKind::DugiDecimalni) {
+                return Type::dugiDecimalni();
+            }
+            if (a->kind == TypeKind::Decimalni || b->kind == TypeKind::Decimalni) {
+                return Type::decimalni();
+            }
+            if (a->kind == TypeKind::VelikiCijeli || b->kind == TypeKind::VelikiCijeli) {
+                return Type::velikiCijeli();
+            }
+            return Type::cijeli();
+        };
 
         switch (bin->op) {
             case BinaryOp::Add:
@@ -693,8 +801,7 @@ TypePtr SemanticAnalyzer::analyzeExpr(Expr& expr, TypePtr expectedType) {
                         bin->inferredType = Type::tekst();
                     }
                 } else if (lt->isNumeric() && rt->isNumeric()) {
-                    bin->inferredType = (lt->kind == TypeKind::Decimalni || rt->kind == TypeKind::Decimalni)
-                        ? Type::decimalni() : Type::cijeli();
+                    bin->inferredType = promoteNumeric(lt, rt);
                 } else {
                     diagnostics_.error(DiagnosticStage::Semantic, bin->location,
                                        "Operator '+' nije podržan za tipove '" + lt->toString() + "' i '" + rt->toString() + "'.", "S052");
@@ -706,8 +813,7 @@ TypePtr SemanticAnalyzer::analyzeExpr(Expr& expr, TypePtr expectedType) {
             case BinaryOp::Mul:
             case BinaryOp::Div:
                 if (lt->isNumeric() && rt->isNumeric()) {
-                    bin->inferredType = (lt->kind == TypeKind::Decimalni || rt->kind == TypeKind::Decimalni)
-                        ? Type::decimalni() : Type::cijeli();
+                    bin->inferredType = promoteNumeric(lt, rt);
                 } else {
                     diagnostics_.error(DiagnosticStage::Semantic, bin->location,
                                        "Aritmetički operator zahtijeva numeričke tipove, dobijeno '" + lt->toString() + "' i '" + rt->toString() + "'.", "S053");
@@ -716,11 +822,12 @@ TypePtr SemanticAnalyzer::analyzeExpr(Expr& expr, TypePtr expectedType) {
                 break;
 
             case BinaryOp::Mod:
-                if (lt->kind == TypeKind::Cijeli && rt->kind == TypeKind::Cijeli) {
-                    bin->inferredType = Type::cijeli();
+                if (lt->isIntegral() && rt->isIntegral()) {
+                    bin->inferredType = (lt->kind == TypeKind::VelikiCijeli || rt->kind == TypeKind::VelikiCijeli)
+                        ? Type::velikiCijeli() : Type::cijeli();
                 } else {
                     diagnostics_.error(DiagnosticStage::Semantic, bin->location,
-                                       "Operator '%' (ostatak dijeljenja) zahtijeva dva 'cijeli' operanda.", "S054");
+                                       "Operator '%' (ostatak dijeljenja) zahtijeva dva cjelobrojna operanda ('cijeli' ili 'veliki_cijeli').", "S054");
                     bin->inferredType = Type::error();
                 }
                 break;
@@ -868,9 +975,21 @@ TypePtr SemanticAnalyzer::analyzeMemberAccess(MemberAccessExpr& mem) {
     }
 
     if (objType->kind == TypeKind::Modul) {
-        if (objType->name == "matematika" && (mem.member == "PI" || mem.member == "E")) {
-            mem.inferredType = Type::decimalni();
-            return mem.inferredType;
+        if (objType->name == "matematika") {
+            if (mem.member == "PI" || mem.member == "E" ||
+                mem.member == "MAX_DECIMALNI" || mem.member == "MIN_DECIMALNI" ||
+                mem.member == "EPSILON_DECIMALNI") {
+                mem.inferredType = Type::decimalni();
+                return mem.inferredType;
+            }
+            if (mem.member == "MAX_CIJELI" || mem.member == "MIN_CIJELI") {
+                mem.inferredType = Type::cijeli();
+                return mem.inferredType;
+            }
+            if (mem.member == "MAX_DUGI_DECIMALNI" || mem.member == "EPSILON_DUGI_DECIMALNI") {
+                mem.inferredType = Type::dugiDecimalni();
+                return mem.inferredType;
+            }
         }
         diagnostics_.error(DiagnosticStage::Semantic, mem.location,
                            "Modul '" + objType->name + "' nema konstantni član '" + mem.member + "'.", "S065");
@@ -930,8 +1049,48 @@ TypePtr SemanticAnalyzer::analyzeMemberAccess(MemberAccessExpr& mem) {
 }
 
 TypePtr SemanticAnalyzer::analyzeCall(CallExpr& call) {
-    // 1. Direct call: `foo(...)` or `Student(...)` or `Automobil(...)` or self method `predstavi()`
+    // 1. Direct call: `foo(...)` or `Student(...)` or `Automobil(...)` or self method `predstavi()` or type cast
     if (auto* id = dynamic_cast<IdentifierExpr*>(call.callee.get())) {
+        // Explicit type conversions: cijeli(x), veliki_cijeli(x), decimalni(x), dugi_decimalni(x), tekst(x)
+        if (id->name == "cijeli" || id->name == "veliki_cijeli" ||
+            id->name == "decimalni" || id->name == "dugi_decimalni" ||
+            id->name == "tekst") {
+            TypePtr targetType =
+                id->name == "cijeli" ? Type::cijeli() :
+                id->name == "veliki_cijeli" ? Type::velikiCijeli() :
+                id->name == "decimalni" ? Type::decimalni() :
+                id->name == "dugi_decimalni" ? Type::dugiDecimalni() :
+                Type::tekst();
+
+            if (call.args.size() != 1) {
+                diagnostics_.error(DiagnosticStage::Semantic, call.location,
+                                   "Konverzija '" + id->name + "' očekuje tačno 1 argument, a proslijeđeno je "
+                                   + std::to_string(call.args.size()) + ".", "S116");
+                for (auto& a : call.args) analyzeExpr(*a);
+                call.inferredType = targetType;
+                return call.inferredType;
+            }
+            TypePtr argType = analyzeExpr(*call.args[0], targetType);
+            if (!argType->isError()) {
+                if (id->name == "tekst") {
+                    if (argType->kind == TypeKind::Prazno) {
+                        diagnostics_.error(DiagnosticStage::Semantic, call.args[0]->location,
+                                           "Nije moguće pretvoriti tip 'prazno' u 'tekst'.", "S117");
+                    }
+                } else {
+                    bool ok = argType->isNumeric() || argType->kind == TypeKind::Tekst ||
+                              argType->kind == TypeKind::Znak || argType->kind == TypeKind::Logicki ||
+                              argType->isAny();
+                    if (!ok) {
+                        diagnostics_.error(DiagnosticStage::Semantic, call.args[0]->location,
+                                           "Nije moguće pretvoriti tip '" + argType->toString() + "' u '" + id->name + "'.", "S117");
+                    }
+                }
+            }
+            call.inferredType = targetType;
+            return call.inferredType;
+        }
+
         // Check class method inside same class first
         if (!currentClass_.empty()) {
             if (const FunctionSignature* m = symbols_.resolveClassMethod(currentClass_, id->name)) {
@@ -1110,13 +1269,28 @@ TypePtr SemanticAnalyzer::analyzeModuleCall(const std::string& modName, const st
     };
 
     if (modName == "matematika") {
+        auto promoteMath = [](const TypePtr& a, const TypePtr& b) -> TypePtr {
+            if (a->kind == TypeKind::DugiDecimalni || b->kind == TypeKind::DugiDecimalni) {
+                return Type::dugiDecimalni();
+            }
+            if (a->kind == TypeKind::Decimalni || b->kind == TypeKind::Decimalni) {
+                return Type::decimalni();
+            }
+            if (a->kind == TypeKind::VelikiCijeli || b->kind == TypeKind::VelikiCijeli) {
+                return Type::velikiCijeli();
+            }
+            return Type::cijeli();
+        };
         if (funcName == "apsolutno") {
             if (checkArity(1)) {
                 if (!argTypes[0]->isError() && !argTypes[0]->isNumeric()) {
                     diagnostics_.error(DiagnosticStage::Semantic, call.args[0]->location,
                                        "'matematika.apsolutno' očekuje numerički argument.", "S089");
                 }
-                call.inferredType = argTypes[0]->kind == TypeKind::Cijeli ? Type::cijeli() : Type::decimalni();
+                if (argTypes[0]->kind == TypeKind::Cijeli) call.inferredType = Type::cijeli();
+                else if (argTypes[0]->kind == TypeKind::VelikiCijeli) call.inferredType = Type::velikiCijeli();
+                else if (argTypes[0]->kind == TypeKind::DugiDecimalni) call.inferredType = Type::dugiDecimalni();
+                else call.inferredType = Type::decimalni();
                 return call.inferredType;
             }
         } else if (funcName == "korijen") {
@@ -1125,7 +1299,8 @@ TypePtr SemanticAnalyzer::analyzeModuleCall(const std::string& modName, const st
                     diagnostics_.error(DiagnosticStage::Semantic, call.args[0]->location,
                                        "'matematika.korijen' očekuje numerički argument.", "S090");
                 }
-                call.inferredType = Type::decimalni();
+                call.inferredType = (argTypes[0]->kind == TypeKind::DugiDecimalni)
+                    ? Type::dugiDecimalni() : Type::decimalni();
                 return call.inferredType;
             }
         } else if (funcName == "stepen") {
@@ -1135,7 +1310,9 @@ TypePtr SemanticAnalyzer::analyzeModuleCall(const std::string& modName, const st
                     diagnostics_.error(DiagnosticStage::Semantic, call.location,
                                        "'matematika.stepen' očekuje dva numerička argumenta.", "S091");
                 }
-                call.inferredType = Type::decimalni();
+                call.inferredType = (argTypes[0]->kind == TypeKind::DugiDecimalni ||
+                                     argTypes[1]->kind == TypeKind::DugiDecimalni)
+                    ? Type::dugiDecimalni() : Type::decimalni();
                 return call.inferredType;
             }
         } else if (funcName == "minimum" || funcName == "maksimum") {
@@ -1145,8 +1322,7 @@ TypePtr SemanticAnalyzer::analyzeModuleCall(const std::string& modName, const st
                     diagnostics_.error(DiagnosticStage::Semantic, call.location,
                                        "'matematika." + funcName + "' očekuje dva numerička argumenta.", "S092");
                 }
-                call.inferredType = (argTypes[0]->kind == TypeKind::Cijeli && argTypes[1]->kind == TypeKind::Cijeli)
-                    ? Type::cijeli() : Type::decimalni();
+                call.inferredType = promoteMath(argTypes[0], argTypes[1]);
                 return call.inferredType;
             }
         } else {

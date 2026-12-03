@@ -34,8 +34,8 @@ export function registerBosLanguage() {
       { open: "'", close: "'" },
     ],
     indentationRules: {
-      increaseIndentPattern: /^\s*(ako|inače|inace|dok|ponavljaj|za|funkcija|konstruktor|zapis|klasa|pokusaj|pokušaj|uhvati|javno:|privatno:)\b.*$/,
-      decreaseIndentPattern: /^\s*(kraj|inače|inace|uhvati)\b.*$/,
+      increaseIndentPattern: /^(?:\s*(?:ako|inače|inace|dok|ponavljaj|za|funkcija|fn|konstruktor|zapis|klasa|pokusaj|pokušaj|uhvati|javno:|privatno:)\b.*|.*\{\s*)$/,
+      decreaseIndentPattern: /^\s*(?:kraj|inače|inace|uhvati|\})\b.*$|^\s*\}.*$/,
     },
   });
 
@@ -44,7 +44,7 @@ export function registerBosLanguage() {
     tokenPostfix: '.bos',
 
     keywords: [
-      'neka', 'kao', 'stalno', 'funkcija', 'vraća', 'vraca', 'vrati',
+      'neka', 'kao', 'stalno', 'funkcija', 'fn', 'vraća', 'vraca', 'vrati',
       'zapis', 'klasa', 'nasljeduje', 'nasljeđuje', 'javno', 'privatno',
       'konstruktor', 'ovaj', 'ako', 'onda', 'inače', 'inace', 'kraj',
       'ponavljaj', 'od', 'do', 'za', 'svaki', 'u', 'dok', 'radi',
@@ -53,15 +53,20 @@ export function registerBosLanguage() {
     ],
 
     typeKeywords: [
-      'cijeli', 'decimalni', 'tekst', 'znak', 'logički', 'logicki',
-      'prazno', 'niz', 'lista', 'rjecnik', 'rječnik', 'Greska', 'Datoteka',
+      'cijeli', 'veliki_cijeli', 'decimalni', 'dugi_decimalni', 'tekst', 'znak',
+      'logički', 'logicki', 'prazno', 'niz', 'lista', 'rjecnik', 'rječnik',
+      'Greska', 'Datoteka',
     ],
 
-    booleans: ['tačno', 'tacno', 'netačno', 'netacno'],
+    booleans: [
+      'tačno', 'tacno', 'netačno', 'netacno',
+      'MAX_CIJELI', 'MIN_CIJELI', 'MAX_DECIMALNI', 'MIN_DECIMALNI',
+      'EPSILON_DECIMALNI', 'MAX_DUGI_DECIMALNI', 'EPSILON_DUGI_DECIMALNI',
+    ],
 
     operators: [
       '=', '>', '<', '==', '<=', '>=', '!=',
-      '+', '-', '*', '/', '%', '+=', '-=', '*=', '/=',
+      '++', '--', '+', '-', '*', '/', '%', '+=', '-=', '*=', '/=',
     ],
 
     tokenizer: {
@@ -85,7 +90,7 @@ export function registerBosLanguage() {
           },
         ],
         [/[{}()\[\]]/, '@brackets'],
-        [/[<>]=?|[!=]=|[+\-*/]=|[+\-*/%]=?/, 'operator'],
+        [/[<>]=?|[!=]=|\+\+|--|[+\-*/]=|[+\-*/%]=?/, 'operator'],
         [/[:,.;]/, 'delimiter'],
       ],
       comment: [

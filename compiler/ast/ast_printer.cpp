@@ -165,7 +165,7 @@ void AstPrinter::printStmt(const Stmt& stmt, int indent) {
 void AstPrinter::printExpr(const Expr& expr, int indent) {
     pad(indent);
     if (auto* i = dynamic_cast<const IntLiteralExpr*>(&expr)) {
-        out_ += "Cijeli(" + std::to_string(i->value) + ")\n";
+        out_ += "Cijeli(" + (i->overflowsInt64 ? i->rawLexeme : std::to_string(i->value)) + ")\n";
     } else if (auto* f = dynamic_cast<const FloatLiteralExpr*>(&expr)) {
         std::ostringstream oss; oss << f->value;
         out_ += "Decimalni(" + oss.str() + ")\n";
@@ -179,6 +179,9 @@ void AstPrinter::printExpr(const Expr& expr, int indent) {
         out_ += "Ident(" + id->name + ")\n";
     } else if (dynamic_cast<const SelfExpr*>(&expr)) {
         out_ += "Ovaj\n";
+    } else if (auto* inc = dynamic_cast<const IncDecExpr*>(&expr)) {
+        out_ += std::string(inc->isPrefix ? "Pre" : "Post") + (inc->isIncrement ? "Inc(++)\n" : "Dec(--)\n");
+        printExpr(*inc->target, indent + 1);
     } else if (auto* u = dynamic_cast<const UnaryExpr*>(&expr)) {
         out_ += std::string("Unary(") + unaryOpName(u->op) + ")\n";
         printExpr(*u->operand, indent + 1);

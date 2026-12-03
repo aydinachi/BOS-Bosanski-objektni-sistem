@@ -1,0 +1,31 @@
+{
+  "comments": {
+    "lineComment": "//",
+    "blockComment": ["/*", "*/"]
+  },
+  "brackets": [
+    ["{", "}"],
+    ["[", "]"],
+    ["(", ")"]
+  ],
+  "autoClosingPairs": [
+    { "open": "{", "close": "}" },
+    { "open": "[", "close": "]" },
+    { "open": "(", "close": ")" },
+    { "open": "\"", "close": "\"", "notIn": ["string"] },
+    { "open": "'", "close": "'", "notIn": ["string", "comment"] },
+    { "open": "/*", "close": " */", "notIn": ["string"] }
+  ],
+  "surroundingPairs": [
+    ["{", "}"],
+    ["[", "]"],
+    ["(", ")"],
+    ["\"", "\""],
+    ["'", "'"]
+  ],
+  "wordPattern": "[a-zA-Z_čćžšđČĆŽŠĐ][a-zA-Z0-9_čćžšđČĆŽŠĐ]*",
+  "indentationRules": {
+    "increaseIndentPattern": "^(?:\\s*(?:ako|inače|inace|dok|ponavljaj|za|funkcija|fn|konstruktor|zapis|klasa|pokusaj|pokušaj|uhvati|javno:|privatno:)\\b.*|.*\\{\\s*)$",
+    "decreaseIndentPattern": "^\\s*(?:kraj|inače|inace|uhvati|\\})(?:\\b.*|\\s*)$"
+  }
+}

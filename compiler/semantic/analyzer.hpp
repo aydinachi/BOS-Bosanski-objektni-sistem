@@ -21,6 +21,7 @@ private:
     bool isAssignable(const TypePtr& target, const TypePtr& source) const;
 
     // Two-pass top-level registration
+    void registerBuiltinConstants();
     void registerTypeNames(Program& program);
     void registerTypeMembersAndFunctions(Program& program);
     void validateInheritance(Program& program);

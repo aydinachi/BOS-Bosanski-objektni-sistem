@@ -288,6 +288,23 @@ Token Lexer::scanNumber(const SourceLocation& startLoc) {
         }
     }
 
+    if (!isAtEnd() && (peekByte() == 'e' || peekByte() == 'E')) {
+        char next1 = peekByte(1);
+        char next2 = peekByte(2);
+        bool hasExpDigits = (next1 >= '0' && next1 <= '9') ||
+                            ((next1 == '+' || next1 == '-') && (next2 >= '0' && next2 <= '9'));
+        if (hasExpDigits) {
+            isFloat = true;
+            advanceCodepoint(); // 'e' or 'E'
+            if (peekByte() == '+' || peekByte() == '-') {
+                advanceCodepoint();
+            }
+            while (!isAtEnd() && peekByte() >= '0' && peekByte() <= '9') {
+                advanceCodepoint();
+            }
+        }
+    }
+
     std::string lexeme = source_.substr(startPos, pos_ - startPos);
     Token tok;
     tok.lexeme = lexeme;
@@ -296,7 +313,12 @@ Token Lexer::scanNumber(const SourceLocation& startLoc) {
     if (isFloat) {
         tok.type = TokenType::FloatLiteral;
         try {
-            tok.floatValue = std::stod(lexeme);
+            tok.longFloatValue = std::stold(lexeme);
+            try {
+                tok.floatValue = std::stod(lexeme);
+            } catch (...) {
+                tok.floatValue = static_cast<double>(tok.longFloatValue);
+            }
         } catch (...) {
             diagnostics_.error(DiagnosticStage::Lexer, startLoc,
                                "Neispravan decimalni broj: '" + lexeme + "'.", "L008");
@@ -306,9 +328,12 @@ Token Lexer::scanNumber(const SourceLocation& startLoc) {
         tok.type = TokenType::IntLiteral;
         try {
             tok.intValue = std::stoll(lexeme);
+        } catch (const std::out_of_range&) {
+            tok.intOverflow = true;
+            tok.intValue = 0;
         } catch (...) {
             diagnostics_.error(DiagnosticStage::Lexer, startLoc,
-                               "Cijeli broj je izvan dozvoljenog opsega: '" + lexeme + "'.", "L009");
+                               "Neispravan cijeli broj: '" + lexeme + "'.", "L009");
             tok.type = TokenType::Invalid;
         }
     }
@@ -374,11 +399,13 @@ std::vector<Token> Lexer::tokenize() {
         advanceCodepoint();
         switch (c) {
             case '+':
-                if (matchByte('=')) tokens.push_back({TokenType::PlusEqual, "+=", loc});
+                if (matchByte('+')) tokens.push_back({TokenType::PlusPlus, "++", loc});
+                else if (matchByte('=')) tokens.push_back({TokenType::PlusEqual, "+=", loc});
                 else tokens.push_back({TokenType::Plus, "+", loc});
                 break;
             case '-':
-                if (matchByte('=')) tokens.push_back({TokenType::MinusEqual, "-=", loc});
+                if (matchByte('-')) tokens.push_back({TokenType::MinusMinus, "--", loc});
+                else if (matchByte('=')) tokens.push_back({TokenType::MinusEqual, "-=", loc});
                 else tokens.push_back({TokenType::Minus, "-", loc});
                 break;
             case '*':

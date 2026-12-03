@@ -1,0 +1,137 @@
+{
+  "name": "bos-jezik",
+  "displayName": "BOS — Bosanski objektni sistem",
+  "description": "Podrška za BOS v0.2 programski jezik u Visual Studio Code-u: bojenje sintakse, zagrade, snippeta, provjera koda, crvene greške kompajlera i pokretanje .bos programa.",
+  "version": "0.2.0",
+  "publisher": "bos-lang",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.80.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Snippets",
+    "Linters"
+  ],
+  "keywords": [
+    "bos",
+    "bosanski",
+    "bosanski objektni sistem",
+    "programming language"
+  ],
+  "activationEvents": [
+    "onLanguage:bos",
+    "onCommand:bos.pokreni",
+    "onCommand:bos.provjeri",
+    "onCommand:bos.prevedi",
+    "onCommand:bos.otvoriPostavke"
+  ],
+  "main": "./out/extension.js",
+  "contributes": {
+    "languages": [
+      {
+        "id": "bos",
+        "aliases": [
+          "BOS",
+          "Bosanski objektni sistem",
+          "bos"
+        ],
+        "extensions": [
+          ".bos"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "bos",
+        "scopeName": "source.bos",
+        "path": "./syntaxes/bos.tmLanguage.json"
+      }
+    ],
+    "snippets": [
+      {
+        "language": "bos",
+        "path": "./snippets/bos.json"
+      }
+    ],
+    "commands": [
+      {
+        "command": "bos.pokreni",
+        "title": "BOS: Pokreni program",
+        "icon": "$(play)"
+      },
+      {
+        "command": "bos.provjeri",
+        "title": "BOS: Provjeri kod",
+        "icon": "$(check)"
+      },
+      {
+        "command": "bos.prevedi",
+        "title": "BOS: Prevedi u bajtkod (.bosb)",
+        "icon": "$(package)"
+      },
+      {
+        "command": "bos.otvoriPostavke",
+        "title": "BOS: Postavi putanju kompajlera",
+        "icon": "$(gear)"
+      }
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "bos.pokreni",
+          "when": "editorLangId == bos",
+          "group": "navigation@1"
+        },
+        {
+          "command": "bos.provjeri",
+          "when": "editorLangId == bos",
+          "group": "navigation@2"
+        }
+      ],
+      "editor/context": [
+        {
+          "command": "bos.pokreni",
+          "when": "editorLangId == bos",
+          "group": "1_bos@1"
+        },
+        {
+          "command": "bos.provjeri",
+          "when": "editorLangId == bos",
+          "group": "1_bos@2"
+        },
+        {
+          "command": "bos.prevedi",
+          "when": "editorLangId == bos",
+          "group": "1_bos@3"
+        },
+        {
+          "command": "bos.otvoriPostavke",
+          "when": "editorLangId == bos",
+          "group": "1_bos@4"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "BOS",
+      "properties": {
+        "bos.compilerPath": {
+          "type": "string",
+          "default": "",
+          "description": "Putanja do lokalnog BOS kompajlera (npr. C:\\bos-projekat\\bin\\bos.exe na Windows-u ili ./bin/bos na Linux/macOS-u). Relativne putanje se računaju u odnosu na otvoreni projekat."
+        },
+        "bos.checkOnSave": {
+          "type": "boolean",
+          "default": true,
+          "description": "Automatski pokreni provjeru kompajlera i osvježi crveno podvučene greške pri svakom snimanju .bos fajla."
+        },
+        "bos.checkOnOpen": {
+          "type": "boolean",
+          "default": true,
+          "description": "Automatski provjeri .bos fajl pri otvaranju kada je podešena putanja kompajlera."
+        }
+      }
+    }
+  }
+}

@@ -8,11 +8,17 @@
 #include "semantic/analyzer.hpp"
 
 #include <chrono>
+#include <cstdio>
 #include <fstream>
 #include <iostream>
 #include <sstream>
 #include <string>
+#include <unordered_set>
 #include <vector>
+
+#ifndef _WIN32
+#include <unistd.h>
+#endif
 
 namespace {
 
@@ -52,21 +58,21 @@ bool readFileUtf8(const std::string& path, std::string& outContent) {
 }
 
 void printVersion() {
-    std::cout << "BOS 0.1.0 (Bosanski objektni sistem)\n"
+    std::cout << "BOS 0.2.0 (Bosanski objektni sistem)\n"
               << "Kompajler: C++17 (UTF-8 Lexer, Parser, AST, Statički analizator, IR bajtkod generator)\n"
               << "Izvršno okruženje: BOS Bajtkod Virtuelna Mašina (VM) + .bosb binarni bajtkod\n"
-              << "Napomena: Nativni LLVM backend nije uključen u ovo izdanje (LLVM nije dostupan u okruženju).\n";
+              << "Tipovi: cijeli (64-bit), veliki_cijeli (BigInt), decimalni (double), dugi_decimalni (long double)\n";
 }
 
 void printHelp() {
-    std::cout << "BOS — Bosanski objektni sistem (v0.1.0)\n\n"
+    std::cout << "BOS — Bosanski objektni sistem (v0.2.0)\n\n"
               << "Korištenje:\n"
               << "  bos pokreni <datoteka.bos | datoteka.bosb>   Pokreće BOS program na bajtkod VM-u\n"
               << "  bos prevedi <datoteka.bos> [-o izlaz.bosb]   Prevodi izvor u BOS bajtkod (.bosb)\n"
               << "  bos provjeri <datoteka.bos>                  Vrši leksičku, sintaksnu i semantičku provjeru\n"
               << "  bos verzija                                  Prikazuje verziju BOS kompajlera\n"
               << "  bos pomoc                                    Prikazuje ovu pomoć\n\n"
-              << "Dodatne opcije za inspekciju:\n"
+              << "Dodatne opcije:\n"
               << "  --tokens              Prikazuje tokene leksera\n"
               << "  --ast                 Prikazuje apstraktno sintaksno stablo (AST)\n"
               << "  --ir                  Prikazuje generisani BOS bajtkod IR\n"
@@ -80,6 +86,98 @@ std::string defaultOutputPath(const std::string& inputPath) {
     }
     return inputPath + ".bosb";
 }
+
+std::unordered_set<int32_t> parseBreakpointsCsv(const std::string& csv) {
+    std::unordered_set<int32_t> bps;
+    std::stringstream ss(csv);
+    std::string item;
+    while (std::getline(ss, item, ',')) {
+        if (item.empty()) continue;
+        try {
+            int32_t ln = std::stoi(item);
+            if (ln > 0) bps.insert(ln);
+        } catch (...) {
+        }
+    }
+    return bps;
+}
+
+std::string trimLine(const std::string& s) {
+    size_t start = s.find_first_not_of(" \t\r\n");
+    if (start == std::string::npos) return "";
+    size_t end = s.find_last_not_of(" \t\r\n");
+    return s.substr(start, end - start + 1);
+}
+
+class IdeDebugController final : public bos::DebugController {
+public:
+    explicit IdeDebugController(int debugFd) {
+#ifndef _WIN32
+        if (debugFd >= 0) {
+            cmdFile_ = fdopen(debugFd, "r");
+        }
+#else
+        (void)debugFd;
+#endif
+        if (!cmdFile_) {
+            cmdFile_ = stdin;
+            ownsFile_ = false;
+        } else {
+            ownsFile_ = true;
+        }
+    }
+
+    ~IdeDebugController() override {
+        if (ownsFile_ && cmdFile_) {
+            fclose(cmdFile_);
+            cmdFile_ = nullptr;
+        }
+    }
+
+    bos::DebugAction onPause(const bos::DebugSnapshot& snapshot,
+                             std::unordered_set<int32_t>& breakpoints) override {
+        std::cerr << "@@BOS_DEBUG_PAUSED@@{"
+                  << "\"line\":" << snapshot.line << ","
+                  << "\"callStack\":[";
+        for (size_t i = 0; i < snapshot.callStack.size(); ++i) {
+            if (i > 0) std::cerr << ",";
+            std::cerr << "{\"functionName\":\"" << jsonEscape(snapshot.callStack[i].functionName)
+                      << "\",\"line\":" << snapshot.callStack[i].line << "}";
+        }
+        std::cerr << "],\"globals\":[";
+        for (size_t i = 0; i < snapshot.globals.size(); ++i) {
+            if (i > 0) std::cerr << ",";
+            std::cerr << "{\"name\":\"" << jsonEscape(snapshot.globals[i].name)
+                      << "\",\"type\":\"" << jsonEscape(snapshot.globals[i].type)
+                      << "\",\"value\":\"" << jsonEscape(snapshot.globals[i].value) << "\"}";
+        }
+        std::cerr << "],\"locals\":[";
+        for (size_t i = 0; i < snapshot.locals.size(); ++i) {
+            if (i > 0) std::cerr << ",";
+            std::cerr << "{\"name\":\"" << jsonEscape(snapshot.locals[i].name)
+                      << "\",\"type\":\"" << jsonEscape(snapshot.locals[i].type)
+                      << "\",\"value\":\"" << jsonEscape(snapshot.locals[i].value) << "\"}";
+        }
+        std::cerr << "]}\n" << std::flush;
+
+        char buf[4096];
+        while (cmdFile_ && std::fgets(buf, sizeof(buf), cmdFile_) != nullptr) {
+            std::string cmd = trimLine(buf);
+            if (cmd.empty()) continue;
+            if (cmd == "continue" || cmd == "nastavi") return bos::DebugAction::Continue;
+            if (cmd == "step" || cmd == "korak") return bos::DebugAction::StepOver;
+            if (cmd == "stop" || cmd == "zaustavi") return bos::DebugAction::Stop;
+            if (cmd.rfind("bp:", 0) == 0) {
+                breakpoints = parseBreakpointsCsv(cmd.substr(3));
+            }
+        }
+        return bos::DebugAction::Stop;
+    }
+
+private:
+    FILE* cmdFile_ = nullptr;
+    bool ownsFile_ = false;
+};
 
 } // namespace
 
@@ -111,6 +209,11 @@ int main(int argc, char** argv) {
     bool flagAst = false;
     bool flagIr = false;
     bool flagJson = false;
+    bool flagInteractiveIde = false;
+    bool flagDebugIde = false;
+    bool flagStopOnEntry = false;
+    int debugFd = -1;
+    std::unordered_set<int32_t> initialBreakpoints;
 
     for (int i = 2; i < argc; ++i) {
         std::string arg = argv[i];
@@ -118,6 +221,13 @@ int main(int argc, char** argv) {
         else if (arg == "--ast") flagAst = true;
         else if (arg == "--ir") flagIr = true;
         else if (arg == "--json") flagJson = true;
+        else if (arg == "--interactive-ide") flagInteractiveIde = true;
+        else if (arg == "--debug-ide") { flagDebugIde = true; flagInteractiveIde = true; }
+        else if (arg == "--stop-on-entry") flagStopOnEntry = true;
+        else if (arg == "--breakpoints" && i + 1 < argc) initialBreakpoints = parseBreakpointsCsv(argv[++i]);
+        else if (arg == "--debug-fd" && i + 1 < argc) {
+            try { debugFd = std::stoi(argv[++i]); } catch (...) { debugFd = -1; }
+        }
         else if (arg == "-o" && i + 1 < argc) outputPath = argv[++i];
         else if (arg == "--sandbox-dir" && i + 1 < argc) sandboxDir = argv[++i];
         else if (inputPath.empty()) inputPath = arg;
@@ -126,6 +236,11 @@ int main(int argc, char** argv) {
     if (inputPath.empty()) {
         std::cerr << "Greška: nije navedena ulazna .bos datoteka.\n";
         return 1;
+    }
+
+    std::unique_ptr<IdeDebugController> ideDebugger;
+    if (flagDebugIde) {
+        ideDebugger = std::make_unique<IdeDebugController>(debugFd);
     }
 
     auto startTime = std::chrono::steady_clock::now();
@@ -151,7 +266,11 @@ int main(int argc, char** argv) {
             bos::VMOptions vmOpts;
             vmOpts.input = &std::cin;
             vmOpts.output = flagJson ? static_cast<std::ostream*>(&outBuf) : static_cast<std::ostream*>(&std::cout);
+            vmOpts.inputWaitNotify = flagInteractiveIde ? &std::cerr : nullptr;
             vmOpts.sandboxDir = sandboxDir;
+            vmOpts.initialBreakpoints = initialBreakpoints;
+            vmOpts.stopOnEntry = flagStopOnEntry;
+            vmOpts.debugger = ideDebugger.get();
             bos::VirtualMachine vm(vmOpts);
             auto vmRes = vm.execute(module, diagnostics);
             stepsExecuted = vmRes.stepsExecuted;
@@ -171,7 +290,7 @@ int main(int argc, char** argv) {
             // Stage 2: Parser
             bos::Parser parser(tokens, inputPath, diagnostics);
             bos::Program program = parser.parseProgram();
-            if (flagAst || flagJson) {
+            if (flagAst || flagJson || flagInteractiveIde) {
                 astText = bos::AstPrinter::print(program);
             }
 
@@ -193,8 +312,26 @@ int main(int argc, char** argv) {
                     // Stage 4: IR / Bytecode Generation
                     bos::IRGenerator irGen(analyzer.symbols(), diagnostics);
                     bos::BytecodeModule module = irGen.generate(program);
-                    if (flagIr || flagJson) {
+                    if (flagIr || flagJson || flagInteractiveIde) {
                         irText = module.disassemble();
+                    }
+
+                    if (flagInteractiveIde && cmd == "pokreni") {
+                        std::cerr << "@@BOS_META@@{"
+                                  << "\"ast\":\"" << jsonEscape(astText) << "\","
+                                  << "\"ir\":\"" << jsonEscape(irText) << "\","
+                                  << "\"tokens\":[";
+                        bool firstTok = true;
+                        for (const auto& t : tokens) {
+                            if (t.type == bos::TokenType::Newline || t.type == bos::TokenType::EndOfFile) continue;
+                            if (!firstTok) std::cerr << ",";
+                            firstTok = false;
+                            std::cerr << "{\"type\":\"" << bos::tokenTypeName(t.type)
+                                      << "\",\"lexeme\":\"" << jsonEscape(t.lexeme)
+                                      << "\",\"line\":" << t.location.line
+                                      << ",\"column\":" << t.location.column << "}";
+                        }
+                        std::cerr << "]}\n" << std::flush;
                     }
 
                     if (cmd == "prevedi") {
@@ -214,7 +351,11 @@ int main(int argc, char** argv) {
                         bos::VMOptions vmOpts;
                         vmOpts.input = &std::cin;
                         vmOpts.output = flagJson ? static_cast<std::ostream*>(&outBuf) : static_cast<std::ostream*>(&std::cout);
+                        vmOpts.inputWaitNotify = flagInteractiveIde ? &std::cerr : nullptr;
                         vmOpts.sandboxDir = sandboxDir;
+                        vmOpts.initialBreakpoints = initialBreakpoints;
+                        vmOpts.stopOnEntry = flagStopOnEntry;
+                        vmOpts.debugger = ideDebugger.get();
                         bos::VirtualMachine vm(vmOpts);
                         auto vmRes = vm.execute(module, diagnostics);
                         stepsExecuted = vmRes.stepsExecuted;
@@ -229,11 +370,52 @@ int main(int argc, char** argv) {
     auto endTime = std::chrono::steady_clock::now();
     double elapsedMs = std::chrono::duration<double, std::milli>(endTime - startTime).count();
 
+    if (flagInteractiveIde) {
+        if (diagnostics.hasErrors() && astText.empty() && !tokens.empty()) {
+            // Still send tokens if compilation failed before VM
+        }
+        std::cerr << "@@BOS_DONE@@{"
+                  << "\"ok\":" << (success ? "true" : "false") << ","
+                  << "\"command\":\"" << jsonEscape(cmd) << "\","
+                  << "\"backend\":\"BOS Bytecode VM v0.2 (.bosb)\","
+                  << "\"elapsedMs\":" << elapsedMs << ","
+                  << "\"stepsExecuted\":" << stepsExecuted << ","
+                  << "\"ast\":\"" << jsonEscape(astText) << "\","
+                  << "\"ir\":\"" << jsonEscape(irText) << "\","
+                  << "\"tokens\":[";
+        bool firstTok = true;
+        for (const auto& t : tokens) {
+            if (t.type == bos::TokenType::Newline || t.type == bos::TokenType::EndOfFile) continue;
+            if (!firstTok) std::cerr << ",";
+            firstTok = false;
+            std::cerr << "{\"type\":\"" << bos::tokenTypeName(t.type)
+                      << "\",\"lexeme\":\"" << jsonEscape(t.lexeme)
+                      << "\",\"line\":" << t.location.line
+                      << ",\"column\":" << t.location.column << "}";
+        }
+        std::cerr << "],"
+                  << "\"diagnostics\":[";
+        for (size_t i = 0; i < diagnostics.diagnostics().size(); ++i) {
+            const auto& d = diagnostics.diagnostics()[i];
+            if (i > 0) std::cerr << ",";
+            std::cerr << "{\"level\":\"" << bos::DiagnosticEngine::levelName(d.level)
+                      << "\",\"stage\":\"" << jsonEscape(bos::DiagnosticEngine::stageName(d.stage))
+                      << "\",\"code\":\"" << jsonEscape(d.code)
+                      << "\",\"file\":\"" << jsonEscape(d.location.filename)
+                      << "\",\"line\":" << d.location.line
+                      << ",\"column\":" << d.location.column
+                      << ",\"message\":\"" << jsonEscape(d.message)
+                      << "\",\"formatted\":\"" << jsonEscape(bos::DiagnosticEngine::formatDiagnostic(d)) << "\"}";
+        }
+        std::cerr << "]}\n" << std::flush;
+        return success ? 0 : 1;
+    }
+
     if (flagJson) {
         std::cout << "{\n";
         std::cout << "  \"ok\": " << (success ? "true" : "false") << ",\n";
         std::cout << "  \"command\": \"" << jsonEscape(cmd) << "\",\n";
-        std::cout << "  \"backend\": \"BOS Bytecode VM v0.1 (.bosb)\",\n";
+        std::cout << "  \"backend\": \"BOS Bytecode VM v0.2 (.bosb)\",\n";
         std::cout << "  \"elapsedMs\": " << elapsedMs << ",\n";
         std::cout << "  \"stepsExecuted\": " << stepsExecuted << ",\n";
         std::cout << "  \"output\": \"" << jsonEscape(programOutput) << "\",\n";

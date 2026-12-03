@@ -70,10 +70,14 @@ using StmtPtr = std::unique_ptr<Stmt>;
 
 struct IntLiteralExpr : Expr {
     int64_t value = 0;
+    std::string rawLexeme;
+    bool overflowsInt64 = false;
 };
 
 struct FloatLiteralExpr : Expr {
     double value = 0.0;
+    long double longValue = 0.0L;
+    std::string rawLexeme;
 };
 
 struct StringLiteralExpr : Expr {
@@ -100,6 +104,12 @@ struct SelfExpr : Expr {};
 struct UnaryExpr : Expr {
     UnaryOp op = UnaryOp::Negate;
     ExprPtr operand;
+};
+
+struct IncDecExpr : Expr {
+    bool isIncrement = true;
+    bool isPrefix = true;
+    ExprPtr target;
 };
 
 struct BinaryExpr : Expr {

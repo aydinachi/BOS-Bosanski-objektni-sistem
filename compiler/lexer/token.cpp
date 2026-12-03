@@ -27,7 +27,9 @@ const char* tokenTypeName(TokenType type) {
         case TokenType::KwKonstruktor: return "KW_KONSTRUKTOR";
         case TokenType::KwOvaj: return "KW_OVAJ";
         case TokenType::KwCijeli: return "KW_CIJELI";
+        case TokenType::KwVelikiCijeli: return "KW_VELIKI_CIJELI";
         case TokenType::KwDecimalni: return "KW_DECIMALNI";
+        case TokenType::KwDugiDecimalni: return "KW_DUGI_DECIMALNI";
         case TokenType::KwTekst: return "KW_TEKST";
         case TokenType::KwZnak: return "KW_ZNAK";
         case TokenType::KwLogicki: return "KW_LOGICKI";
@@ -65,6 +67,8 @@ const char* tokenTypeName(TokenType type) {
         case TokenType::Star: return "STAR";
         case TokenType::Slash: return "SLASH";
         case TokenType::Percent: return "PERCENT";
+        case TokenType::PlusPlus: return "PLUS_PLUS";
+        case TokenType::MinusMinus: return "MINUS_MINUS";
         case TokenType::Equal: return "EQUAL";
         case TokenType::PlusEqual: return "PLUS_EQUAL";
         case TokenType::MinusEqual: return "MINUS_EQUAL";
@@ -97,6 +101,7 @@ TokenType lookupKeyword(const std::string& ident) {
         {"kao", TokenType::KwKao},
         {"stalno", TokenType::KwStalno},
         {"funkcija", TokenType::KwFunkcija},
+        {"fn", TokenType::KwFunkcija},
         {"vraća", TokenType::KwVraca},
         {"vraca", TokenType::KwVraca},
         {"vrati", TokenType::KwVrati},
@@ -110,7 +115,9 @@ TokenType lookupKeyword(const std::string& ident) {
         {"ovaj", TokenType::KwOvaj},
 
         {"cijeli", TokenType::KwCijeli},
+        {"veliki_cijeli", TokenType::KwVelikiCijeli},
         {"decimalni", TokenType::KwDecimalni},
+        {"dugi_decimalni", TokenType::KwDugiDecimalni},
         {"tekst", TokenType::KwTekst},
         {"znak", TokenType::KwZnak},
         {"logički", TokenType::KwLogicki},

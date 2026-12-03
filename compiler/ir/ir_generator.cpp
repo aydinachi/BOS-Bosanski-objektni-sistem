@@ -1,6 +1,7 @@
 #include "ir/ir_generator.hpp"
 
 #include <algorithm>
+#include <limits>
 #include <unordered_set>
 
 namespace bos {
@@ -35,6 +36,11 @@ void IRGenerator::popLocalScope() {
 int32_t IRGenerator::declareLocal(const std::string& name) {
     int32_t slot = nextLocalSlot_++;
     if (nextLocalSlot_ > maxLocalSlot_) maxLocalSlot_ = nextLocalSlot_;
+    auto& names = curFn().localNames;
+    if (static_cast<size_t>(slot) >= names.size()) {
+        names.resize(static_cast<size_t>(slot) + 1);
+    }
+    names[static_cast<size_t>(slot)] = name;
     if (!localScopes_.empty()) {
         localScopes_.back()[name] = slot;
     }
@@ -60,6 +66,8 @@ uint8_t IRGenerator::typeToDefaultTag(const TypePtr& type) const {
         case TypeKind::Niz: return 6;
         case TypeKind::Lista: return 7;
         case TypeKind::Rjecnik: return 8;
+        case TypeKind::VelikiCijeli: return 9;
+        case TypeKind::DugiDecimalni: return 10;
         default: return 0;
     }
 }
@@ -72,6 +80,8 @@ int32_t IRGenerator::typeToInputTag(const TypePtr& type) const {
         case TypeKind::Decimalni: return 2;
         case TypeKind::Logicki: return 3;
         case TypeKind::Znak: return 4;
+        case TypeKind::VelikiCijeli: return 5;
+        case TypeKind::DugiDecimalni: return 6;
         default: return 0;
     }
 }
@@ -87,8 +97,18 @@ void IRGenerator::emitDefaultValue(const TypePtr& type, int32_t line) {
             curFn().emit(OpCode::PUSH_CONST, c, 0, line);
             break;
         }
+        case TypeKind::VelikiCijeli: {
+            int32_t c = curFn().addConstant(Constant::velikiCijeli("0"));
+            curFn().emit(OpCode::PUSH_CONST, c, 0, line);
+            break;
+        }
         case TypeKind::Decimalni: {
             int32_t c = curFn().addConstant(Constant::decimalni(0.0));
+            curFn().emit(OpCode::PUSH_CONST, c, 0, line);
+            break;
+        }
+        case TypeKind::DugiDecimalni: {
+            int32_t c = curFn().addConstant(Constant::dugiDecimalni(0.0L));
             curFn().emit(OpCode::PUSH_CONST, c, 0, line);
             break;
         }
@@ -130,6 +150,73 @@ void IRGenerator::emitDefaultValue(const TypePtr& type, int32_t line) {
             curFn().emit(OpCode::PUSH_PRAZNO, 0, 0, line);
             break;
     }
+}
+
+void IRGenerator::emitNumericWideningIfNeeded(const TypePtr& targetType, const TypePtr& exprType, int32_t line) {
+    if (!targetType || !exprType || targetType->kind == exprType->kind) return;
+    if (targetType->kind == TypeKind::VelikiCijeli && exprType->kind == TypeKind::Cijeli) {
+        curFn().emit(OpCode::CAST, 3, 0, line);
+    } else if (targetType->kind == TypeKind::DugiDecimalni &&
+               (exprType->kind == TypeKind::Cijeli || exprType->kind == TypeKind::VelikiCijeli || exprType->kind == TypeKind::Decimalni)) {
+        curFn().emit(OpCode::CAST, 4, 0, line);
+    } else if (targetType->kind == TypeKind::Decimalni && exprType->kind == TypeKind::Cijeli) {
+        curFn().emit(OpCode::CAST, 2, 0, line);
+    }
+}
+
+void IRGenerator::emitUnitConst(const TypePtr& type, int32_t line) {
+    if (type && type->kind == TypeKind::VelikiCijeli) {
+        int32_t c = curFn().addConstant(Constant::velikiCijeli("1"));
+        curFn().emit(OpCode::PUSH_CONST, c, 0, line);
+    } else if (type && type->kind == TypeKind::DugiDecimalni) {
+        int32_t c = curFn().addConstant(Constant::dugiDecimalni(1.0L));
+        curFn().emit(OpCode::PUSH_CONST, c, 0, line);
+    } else if (type && type->kind == TypeKind::Decimalni) {
+        int32_t c = curFn().addConstant(Constant::decimalni(1.0));
+        curFn().emit(OpCode::PUSH_CONST, c, 0, line);
+    } else {
+        int32_t c = curFn().addConstant(Constant::cijeli(1));
+        curFn().emit(OpCode::PUSH_CONST, c, 0, line);
+    }
+}
+
+bool IRGenerator::emitBuiltinGlobalConst(const std::string& name, int32_t line) {
+    if (name == "MAX_CIJELI") {
+        int32_t c = curFn().addConstant(Constant::cijeli(std::numeric_limits<int64_t>::max()));
+        curFn().emit(OpCode::PUSH_CONST, c, 0, line);
+        return true;
+    }
+    if (name == "MIN_CIJELI") {
+        int32_t c = curFn().addConstant(Constant::cijeli(std::numeric_limits<int64_t>::min()));
+        curFn().emit(OpCode::PUSH_CONST, c, 0, line);
+        return true;
+    }
+    if (name == "MAX_DECIMALNI") {
+        int32_t c = curFn().addConstant(Constant::decimalni(std::numeric_limits<double>::max()));
+        curFn().emit(OpCode::PUSH_CONST, c, 0, line);
+        return true;
+    }
+    if (name == "MIN_DECIMALNI") {
+        int32_t c = curFn().addConstant(Constant::decimalni(std::numeric_limits<double>::lowest()));
+        curFn().emit(OpCode::PUSH_CONST, c, 0, line);
+        return true;
+    }
+    if (name == "EPSILON_DECIMALNI") {
+        int32_t c = curFn().addConstant(Constant::decimalni(std::numeric_limits<double>::epsilon()));
+        curFn().emit(OpCode::PUSH_CONST, c, 0, line);
+        return true;
+    }
+    if (name == "MAX_DUGI_DECIMALNI") {
+        int32_t c = curFn().addConstant(Constant::dugiDecimalni(std::numeric_limits<long double>::max()));
+        curFn().emit(OpCode::PUSH_CONST, c, 0, line);
+        return true;
+    }
+    if (name == "EPSILON_DUGI_DECIMALNI") {
+        int32_t c = curFn().addConstant(Constant::dugiDecimalni(std::numeric_limits<long double>::epsilon()));
+        curFn().emit(OpCode::PUSH_CONST, c, 0, line);
+        return true;
+    }
+    return false;
 }
 
 void IRGenerator::registerMetadata(const Program& program) {
@@ -211,6 +298,7 @@ void IRGenerator::compileFunction(const FuncDeclStmt& fn, int32_t funcIndex, con
     int32_t prevFunc = curFuncIdx_;
     bool prevTop = inTopLevel_;
     std::string prevClass = curClass_;
+    TypePtr prevRetType = curReturnType_;
     auto prevScopes = std::move(localScopes_);
     int32_t prevNext = nextLocalSlot_;
     int32_t prevMax = maxLocalSlot_;
@@ -218,6 +306,7 @@ void IRGenerator::compileFunction(const FuncDeclStmt& fn, int32_t funcIndex, con
     curFuncIdx_ = funcIndex;
     inTopLevel_ = false;
     curClass_ = ownerClass;
+    curReturnType_ = fn.resolvedReturnType;
     localScopes_.clear();
     nextLocalSlot_ = 0;
     maxLocalSlot_ = 0;
@@ -241,6 +330,7 @@ void IRGenerator::compileFunction(const FuncDeclStmt& fn, int32_t funcIndex, con
     curFuncIdx_ = prevFunc;
     inTopLevel_ = prevTop;
     curClass_ = prevClass;
+    curReturnType_ = prevRetType;
     localScopes_ = std::move(prevScopes);
     nextLocalSlot_ = prevNext;
     maxLocalSlot_ = prevMax;
@@ -309,6 +399,7 @@ void IRGenerator::emitStmt(const Stmt& stmt) {
     if (auto* v = dynamic_cast<const VarDeclStmt*>(&stmt)) {
         if (v->initializer) {
             emitExpr(*v->initializer);
+            emitNumericWideningIfNeeded(v->resolvedType, v->initializer->inferredType, line);
         } else {
             emitDefaultValue(v->resolvedType, line);
         }
@@ -336,6 +427,7 @@ void IRGenerator::emitStmt(const Stmt& stmt) {
                     emitCompoundOp(a->op, line);
                 } else {
                     emitExpr(*a->value);
+                    emitNumericWideningIfNeeded(id->inferredType, a->value->inferredType, line);
                 }
                 curFn().emit(OpCode::SET_FIELD, fc, 0, line);
                 return;
@@ -348,6 +440,7 @@ void IRGenerator::emitStmt(const Stmt& stmt) {
                     emitCompoundOp(a->op, line);
                 } else {
                     emitExpr(*a->value);
+                    emitNumericWideningIfNeeded(id->inferredType, a->value->inferredType, line);
                 }
                 curFn().emit(OpCode::STORE_LOCAL, local, 0, line);
             } else {
@@ -358,6 +451,7 @@ void IRGenerator::emitStmt(const Stmt& stmt) {
                     emitCompoundOp(a->op, line);
                 } else {
                     emitExpr(*a->value);
+                    emitNumericWideningIfNeeded(id->inferredType, a->value->inferredType, line);
                 }
                 curFn().emit(OpCode::STORE_GLOBAL, g, 0, line);
             }
@@ -373,6 +467,7 @@ void IRGenerator::emitStmt(const Stmt& stmt) {
                 emitCompoundOp(a->op, line);
             } else {
                 emitExpr(*a->value);
+                emitNumericWideningIfNeeded(mem->inferredType, a->value->inferredType, line);
             }
             curFn().emit(OpCode::SET_FIELD, fc, 0, line);
             return;
@@ -395,6 +490,7 @@ void IRGenerator::emitStmt(const Stmt& stmt) {
                 emitCompoundOp(a->op, line);
             } else {
                 emitExpr(*a->value);
+                emitNumericWideningIfNeeded(idx->inferredType, a->value->inferredType, line);
             }
             curFn().emit(OpCode::SET_INDEX, 0, 0, line);
             return;
@@ -612,6 +708,7 @@ void IRGenerator::emitStmt(const Stmt& stmt) {
     if (auto* r = dynamic_cast<const ReturnStmt*>(&stmt)) {
         if (r->value) {
             emitExpr(*r->value);
+            emitNumericWideningIfNeeded(curReturnType_, r->value->inferredType, line);
         } else {
             curFn().emit(OpCode::PUSH_PRAZNO, 0, 0, line);
         }
@@ -660,13 +757,24 @@ void IRGenerator::emitExpr(const Expr& expr) {
     int32_t line = expr.location.line;
 
     if (auto* i = dynamic_cast<const IntLiteralExpr*>(&expr)) {
-        int32_t c = curFn().addConstant(Constant::cijeli(i->value));
-        curFn().emit(OpCode::PUSH_CONST, c, 0, line);
+        if (i->overflowsInt64 || (i->inferredType && i->inferredType->kind == TypeKind::VelikiCijeli)) {
+            std::string digits = i->rawLexeme.empty() ? std::to_string(i->value) : i->rawLexeme;
+            int32_t c = curFn().addConstant(Constant::velikiCijeli(digits));
+            curFn().emit(OpCode::PUSH_CONST, c, 0, line);
+        } else {
+            int32_t c = curFn().addConstant(Constant::cijeli(i->value));
+            curFn().emit(OpCode::PUSH_CONST, c, 0, line);
+        }
         return;
     }
     if (auto* f = dynamic_cast<const FloatLiteralExpr*>(&expr)) {
-        int32_t c = curFn().addConstant(Constant::decimalni(f->value));
-        curFn().emit(OpCode::PUSH_CONST, c, 0, line);
+        if (f->inferredType && f->inferredType->kind == TypeKind::DugiDecimalni) {
+            int32_t c = curFn().addConstant(Constant::dugiDecimalni(f->longValue));
+            curFn().emit(OpCode::PUSH_CONST, c, 0, line);
+        } else {
+            int32_t c = curFn().addConstant(Constant::decimalni(f->value));
+            curFn().emit(OpCode::PUSH_CONST, c, 0, line);
+        }
         return;
     }
     if (auto* s = dynamic_cast<const StringLiteralExpr*>(&expr)) {
@@ -698,6 +806,8 @@ void IRGenerator::emitExpr(const Expr& expr) {
         int32_t local = lookupLocal(id->name);
         if (local >= 0) {
             curFn().emit(OpCode::LOAD_LOCAL, local, 0, line);
+        } else if (lookupGlobal(id->name) < 0 && emitBuiltinGlobalConst(id->name, line)) {
+            return;
         } else {
             int32_t g = getOrAddGlobal(id->name);
             curFn().emit(OpCode::LOAD_GLOBAL, g, 0, line);
@@ -705,9 +815,110 @@ void IRGenerator::emitExpr(const Expr& expr) {
         return;
     }
     if (auto* un = dynamic_cast<const UnaryExpr*>(&expr)) {
+        if (un->op == UnaryOp::Negate) {
+            if (auto* innerInt = dynamic_cast<const IntLiteralExpr*>(un->operand.get())) {
+                if (innerInt->rawLexeme == "9223372036854775808" &&
+                    un->inferredType && un->inferredType->kind == TypeKind::Cijeli) {
+                    int32_t c = curFn().addConstant(Constant::cijeli(std::numeric_limits<int64_t>::min()));
+                    curFn().emit(OpCode::PUSH_CONST, c, 0, line);
+                    return;
+                }
+            }
+        }
         emitExpr(*un->operand);
         if (un->op == UnaryOp::Negate) curFn().emit(OpCode::NEG, 0, 0, line);
         else if (un->op == UnaryOp::Not) curFn().emit(OpCode::NOT, 0, 0, line);
+        return;
+    }
+    if (auto* inc = dynamic_cast<const IncDecExpr*>(&expr)) {
+        OpCode arithOp = inc->isIncrement ? OpCode::ADD : OpCode::SUB;
+        if (auto* id = dynamic_cast<const IdentifierExpr*>(inc->target.get())) {
+            if (id->resolvedAsSelfField) {
+                int32_t fc = curFn().addConstant(Constant::tekst(id->name));
+                int32_t tRes = declareLocal("$inc_res_" + std::to_string(tempCounter_++));
+                curFn().emit(OpCode::LOAD_SELF, 0, 0, line);
+                curFn().emit(OpCode::DUP, 0, 0, line);
+                curFn().emit(OpCode::GET_FIELD, fc, 0, line);
+                if (!inc->isPrefix) {
+                    curFn().emit(OpCode::DUP, 0, 0, line);
+                    curFn().emit(OpCode::STORE_LOCAL, tRes, 0, line);
+                }
+                emitUnitConst(inc->inferredType, line);
+                curFn().emit(arithOp, 0, 0, line);
+                if (inc->isPrefix) {
+                    curFn().emit(OpCode::DUP, 0, 0, line);
+                    curFn().emit(OpCode::STORE_LOCAL, tRes, 0, line);
+                }
+                curFn().emit(OpCode::SET_FIELD, fc, 0, line);
+                curFn().emit(OpCode::LOAD_LOCAL, tRes, 0, line);
+                return;
+            }
+            int32_t local = lookupLocal(id->name);
+            if (local >= 0) {
+                curFn().emit(OpCode::LOAD_LOCAL, local, 0, line);
+                if (!inc->isPrefix) curFn().emit(OpCode::DUP, 0, 0, line);
+                emitUnitConst(inc->inferredType, line);
+                curFn().emit(arithOp, 0, 0, line);
+                if (inc->isPrefix) curFn().emit(OpCode::DUP, 0, 0, line);
+                curFn().emit(OpCode::STORE_LOCAL, local, 0, line);
+            } else {
+                int32_t g = getOrAddGlobal(id->name);
+                curFn().emit(OpCode::LOAD_GLOBAL, g, 0, line);
+                if (!inc->isPrefix) curFn().emit(OpCode::DUP, 0, 0, line);
+                emitUnitConst(inc->inferredType, line);
+                curFn().emit(arithOp, 0, 0, line);
+                if (inc->isPrefix) curFn().emit(OpCode::DUP, 0, 0, line);
+                curFn().emit(OpCode::STORE_GLOBAL, g, 0, line);
+            }
+            return;
+        }
+        if (auto* mem = dynamic_cast<const MemberAccessExpr*>(inc->target.get())) {
+            int32_t fc = curFn().addConstant(Constant::tekst(mem->member));
+            int32_t tRes = declareLocal("$inc_res_" + std::to_string(tempCounter_++));
+            emitExpr(*mem->object);
+            curFn().emit(OpCode::DUP, 0, 0, line);
+            curFn().emit(OpCode::GET_FIELD, fc, 0, line);
+            if (!inc->isPrefix) {
+                curFn().emit(OpCode::DUP, 0, 0, line);
+                curFn().emit(OpCode::STORE_LOCAL, tRes, 0, line);
+            }
+            emitUnitConst(inc->inferredType, line);
+            curFn().emit(arithOp, 0, 0, line);
+            if (inc->isPrefix) {
+                curFn().emit(OpCode::DUP, 0, 0, line);
+                curFn().emit(OpCode::STORE_LOCAL, tRes, 0, line);
+            }
+            curFn().emit(OpCode::SET_FIELD, fc, 0, line);
+            curFn().emit(OpCode::LOAD_LOCAL, tRes, 0, line);
+            return;
+        }
+        if (auto* idx = dynamic_cast<const IndexExpr*>(inc->target.get())) {
+            int32_t tObj = declareLocal("$inc_obj_" + std::to_string(tempCounter_++));
+            int32_t tIdx = declareLocal("$inc_idx_" + std::to_string(tempCounter_++));
+            int32_t tRes = declareLocal("$inc_res_" + std::to_string(tempCounter_++));
+            emitExpr(*idx->object);
+            emitExpr(*idx->index);
+            curFn().emit(OpCode::STORE_LOCAL, tIdx, 0, line);
+            curFn().emit(OpCode::STORE_LOCAL, tObj, 0, line);
+            curFn().emit(OpCode::LOAD_LOCAL, tObj, 0, line);
+            curFn().emit(OpCode::LOAD_LOCAL, tIdx, 0, line);
+            curFn().emit(OpCode::LOAD_LOCAL, tObj, 0, line);
+            curFn().emit(OpCode::LOAD_LOCAL, tIdx, 0, line);
+            curFn().emit(OpCode::GET_INDEX, 0, 0, line);
+            if (!inc->isPrefix) {
+                curFn().emit(OpCode::DUP, 0, 0, line);
+                curFn().emit(OpCode::STORE_LOCAL, tRes, 0, line);
+            }
+            emitUnitConst(inc->inferredType, line);
+            curFn().emit(arithOp, 0, 0, line);
+            if (inc->isPrefix) {
+                curFn().emit(OpCode::DUP, 0, 0, line);
+                curFn().emit(OpCode::STORE_LOCAL, tRes, 0, line);
+            }
+            curFn().emit(OpCode::SET_INDEX, 0, 0, line);
+            curFn().emit(OpCode::LOAD_LOCAL, tRes, 0, line);
+            return;
+        }
         return;
     }
     if (auto* bin = dynamic_cast<const BinaryExpr*>(&expr)) {
@@ -781,28 +992,68 @@ void IRGenerator::emitExpr(const Expr& expr) {
     if (auto* call = dynamic_cast<const CallExpr*>(&expr)) {
         int32_t argc = static_cast<int32_t>(call->args.size());
         if (auto* id = dynamic_cast<const IdentifierExpr*>(call->callee.get())) {
+            if (id->name == "cijeli" || id->name == "decimalni" ||
+                id->name == "veliki_cijeli" || id->name == "dugi_decimalni" ||
+                id->name == "tekst") {
+                if (!call->args.empty()) {
+                    emitExpr(*call->args[0]);
+                } else {
+                    curFn().emit(OpCode::PUSH_PRAZNO, 0, 0, line);
+                }
+                int32_t tag =
+                    id->name == "cijeli" ? 1 :
+                    id->name == "decimalni" ? 2 :
+                    id->name == "veliki_cijeli" ? 3 :
+                    id->name == "dugi_decimalni" ? 4 : 5;
+                curFn().emit(OpCode::CAST, tag, 0, line);
+                return;
+            }
             if (id->resolvedAsSelfMethod) {
                 curFn().emit(OpCode::LOAD_SELF, 0, 0, line);
-                for (const auto& a : call->args) emitExpr(*a);
+                const FunctionSignature* mSig = !curClass_.empty() ? symbols_.resolveClassMethod(curClass_, id->name) : nullptr;
+                for (size_t i = 0; i < call->args.size(); ++i) {
+                    emitExpr(*call->args[i]);
+                    if (mSig && i < mSig->paramTypes.size()) {
+                        emitNumericWideningIfNeeded(mSig->paramTypes[i], call->args[i]->inferredType, line);
+                    }
+                }
                 int32_t mc = curFn().addConstant(Constant::tekst(id->name));
                 curFn().emit(OpCode::CALL_METHOD, mc, argc, line);
                 return;
             }
             int32_t stIdx = module_.findStruct(id->name);
             if (stIdx >= 0) {
-                for (const auto& a : call->args) emitExpr(*a);
+                const StructInfo* stInfo = symbols_.lookupStruct(id->name);
+                for (size_t i = 0; i < call->args.size(); ++i) {
+                    emitExpr(*call->args[i]);
+                    if (stInfo && i < stInfo->fields.size()) {
+                        emitNumericWideningIfNeeded(stInfo->fields[i].type, call->args[i]->inferredType, line);
+                    }
+                }
                 curFn().emit(OpCode::NEW_STRUCT, stIdx, argc, line);
                 return;
             }
             int32_t clIdx = module_.findClass(id->name);
             if (clIdx >= 0) {
-                for (const auto& a : call->args) emitExpr(*a);
+                const ClassInfo* clInfo = symbols_.lookupClass(id->name);
+                for (size_t i = 0; i < call->args.size(); ++i) {
+                    emitExpr(*call->args[i]);
+                    if (clInfo && clInfo->constructor && i < clInfo->constructor->paramTypes.size()) {
+                        emitNumericWideningIfNeeded(clInfo->constructor->paramTypes[i], call->args[i]->inferredType, line);
+                    }
+                }
                 curFn().emit(OpCode::NEW_CLASS, clIdx, argc, line);
                 return;
             }
             int32_t fnIdx = module_.findFunction(id->name);
             if (fnIdx >= 0) {
-                for (const auto& a : call->args) emitExpr(*a);
+                const FunctionSignature* fnSig = symbols_.lookupFunction(id->name);
+                for (size_t i = 0; i < call->args.size(); ++i) {
+                    emitExpr(*call->args[i]);
+                    if (fnSig && i < fnSig->paramTypes.size()) {
+                        emitNumericWideningIfNeeded(fnSig->paramTypes[i], call->args[i]->inferredType, line);
+                    }
+                }
                 curFn().emit(OpCode::CALL_FUNC, fnIdx, argc, line);
                 return;
             }
@@ -815,7 +1066,14 @@ void IRGenerator::emitExpr(const Expr& expr) {
                 return;
             }
             emitExpr(*mem->object);
-            for (const auto& a : call->args) emitExpr(*a);
+            const FunctionSignature* mSig = (objType && objType->kind == TypeKind::Klasa)
+                ? symbols_.resolveClassMethod(objType->name, mem->member) : nullptr;
+            for (size_t i = 0; i < call->args.size(); ++i) {
+                emitExpr(*call->args[i]);
+                if (mSig && i < mSig->paramTypes.size()) {
+                    emitNumericWideningIfNeeded(mSig->paramTypes[i], call->args[i]->inferredType, line);
+                }
+            }
             int32_t mc = curFn().addConstant(Constant::tekst(mem->member));
             if (objType && objType->kind == TypeKind::Klasa) {
                 curFn().emit(OpCode::CALL_METHOD, mc, argc, line);

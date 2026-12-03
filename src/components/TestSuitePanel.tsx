@@ -15,10 +15,10 @@ export default function TestSuitePanel({ result, running, onRunTests }: TestSuit
         <div className="flex items-start justify-between gap-6 border-b border-slate-800/80 pb-6">
           <div>
             <h1 className="text-xl font-bold text-white tracking-tight">
-              Automatski testovi BOS v0.1 kompajlera
+              Automatski testovi BOS v0.2 kompajlera
             </h1>
             <p className="text-sm text-slate-400 mt-1">
-              Pokreće izvorni C++17 testni skup (<code className="font-mono text-slate-300">bin/bos_tests</code>) koji provjerava lekser, parser, semantički analizator, IR generator, standardnu biblioteku, binarni bajtkod (.bosb) i VM.
+              Pokreće izvorni C++17 testni skup (<code className="font-mono text-slate-300">bin/bos_tests</code>) koji provjerava lekser, parser, semantički analizator, IR generator, standardnu biblioteku, binarni bajtkod (.bosb), numeričke granice, debugger i VM.
             </p>
           </div>
           <button
@@ -37,7 +37,7 @@ export default function TestSuitePanel({ result, running, onRunTests }: TestSuit
               Testovi još nisu pokrenuti u ovoj sesiji.
             </p>
             <p className="text-xs text-slate-500">
-              Kliknite &ldquo;Pokreni sve testove&rdquo; da izvršite svih 21 jediničnih i integracijskih testova nad C++17 kompajlerom.
+              Kliknite &ldquo;Pokreni sve testove&rdquo; da izvršite jedinične i integracijske testove nad C++17 kompajlerom.
             </p>
           </div>
         )}

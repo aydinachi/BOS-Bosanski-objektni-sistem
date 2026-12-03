@@ -48,7 +48,8 @@ bool Parser::consumeEndOfStatement() {
         return true;
     }
     if (check(TokenType::EndOfFile) || check(TokenType::KwKraj) ||
-        check(TokenType::KwInace) || check(TokenType::KwUhvati)) {
+        check(TokenType::KwInace) || check(TokenType::KwUhvati) ||
+        check(TokenType::RBrace)) {
         return true;
     }
     return false;
@@ -117,6 +118,7 @@ void Parser::synchronize() {
             case TokenType::KwKraj:
             case TokenType::KwInace:
             case TokenType::KwUhvati:
+            case TokenType::RBrace:
                 return;
             default:
                 advance();
@@ -153,7 +155,9 @@ TypeAnnotation Parser::parseTypeAnnotation() {
     TokenType t = peek().type;
     switch (t) {
         case TokenType::KwCijeli:
+        case TokenType::KwVelikiCijeli:
         case TokenType::KwDecimalni:
+        case TokenType::KwDugiDecimalni:
         case TokenType::KwTekst:
         case TokenType::KwZnak:
         case TokenType::KwLogicki:
@@ -311,28 +315,74 @@ StmtPtr Parser::parseIfStmt() {
     auto stmt = std::make_unique<IfStmt>();
     stmt->location = advance().location; // ako
     stmt->condition = parseExpression();
-    expect(TokenType::KwOnda, "Očekivana ključna riječ 'onda' nakon uslova u naredbi 'ako'.", "P010");
+
+    bool lastBranchUsedBrace = false;
+    if (match(TokenType::KwOnda)) {
+        skipNewlines();
+        if (match(TokenType::LBrace)) {
+            lastBranchUsedBrace = true;
+            stmt->thenBranch = parseBlockUntil({TokenType::RBrace});
+            expect(TokenType::RBrace, "Očekivana zatvorena vitičasta zagrada '}' za zatvaranje 'ako' bloka.", "P012");
+        } else {
+            stmt->thenBranch = parseBlockUntil({TokenType::KwInace, TokenType::KwKraj});
+        }
+    } else if (match(TokenType::LBrace)) {
+        lastBranchUsedBrace = true;
+        stmt->thenBranch = parseBlockUntil({TokenType::RBrace});
+        expect(TokenType::RBrace, "Očekivana zatvorena vitičasta zagrada '}' za zatvaranje 'ako' bloka.", "P012");
+    } else {
+        diagnostics_.error(DiagnosticStage::Parser, peek().location,
+                           "Očekivana ključna riječ 'onda' ili '{' nakon uslova u naredbi 'ako'.", "P010");
+        skipNewlines();
+        stmt->thenBranch = parseBlockUntil({TokenType::KwInace, TokenType::KwKraj});
+    }
+
     skipNewlines();
-
-    stmt->thenBranch = parseBlockUntil({TokenType::KwInace, TokenType::KwKraj});
-
     while (match(TokenType::KwInace)) {
+        skipNewlines();
         if (check(TokenType::KwAko)) {
             ElseIfBranch branch;
             branch.location = advance().location; // ako
             branch.condition = parseExpression();
-            expect(TokenType::KwOnda, "Očekivana ključna riječ 'onda' nakon uslova u 'inače ako'.", "P011");
-            skipNewlines();
-            branch.body = parseBlockUntil({TokenType::KwInace, TokenType::KwKraj});
+            if (match(TokenType::KwOnda)) {
+                skipNewlines();
+                if (match(TokenType::LBrace)) {
+                    lastBranchUsedBrace = true;
+                    branch.body = parseBlockUntil({TokenType::RBrace});
+                    expect(TokenType::RBrace, "Očekivana zatvorena vitičasta zagrada '}' za zatvaranje 'inače ako' bloka.", "P012");
+                } else {
+                    lastBranchUsedBrace = false;
+                    branch.body = parseBlockUntil({TokenType::KwInace, TokenType::KwKraj});
+                }
+            } else if (match(TokenType::LBrace)) {
+                lastBranchUsedBrace = true;
+                branch.body = parseBlockUntil({TokenType::RBrace});
+                expect(TokenType::RBrace, "Očekivana zatvorena vitičasta zagrada '}' za zatvaranje 'inače ako' bloka.", "P012");
+            } else {
+                diagnostics_.error(DiagnosticStage::Parser, peek().location,
+                                   "Očekivana ključna riječ 'onda' ili '{' nakon uslova u 'inače ako'.", "P011");
+                lastBranchUsedBrace = false;
+                skipNewlines();
+                branch.body = parseBlockUntil({TokenType::KwInace, TokenType::KwKraj});
+            }
             stmt->elseIfBranches.push_back(std::move(branch));
-        } else {
             skipNewlines();
-            stmt->elseBranch = parseBlockUntil({TokenType::KwKraj});
+        } else {
+            if (match(TokenType::LBrace)) {
+                lastBranchUsedBrace = true;
+                stmt->elseBranch = parseBlockUntil({TokenType::RBrace});
+                expect(TokenType::RBrace, "Očekivana zatvorena vitičasta zagrada '}' za zatvaranje 'inače' bloka.", "P012");
+            } else {
+                lastBranchUsedBrace = false;
+                stmt->elseBranch = parseBlockUntil({TokenType::KwKraj});
+            }
             break;
         }
     }
 
-    expect(TokenType::KwKraj, "Očekivana ključna riječ 'kraj' za zatvaranje 'ako' bloka.", "P012");
+    if (!lastBranchUsedBrace) {
+        expect(TokenType::KwKraj, "Očekivana ključna riječ 'kraj' za zatvaranje 'ako' bloka.", "P012");
+    }
     consumeEndOfStatement();
     return stmt;
 }
@@ -341,10 +391,29 @@ StmtPtr Parser::parseWhileStmt() {
     auto stmt = std::make_unique<WhileStmt>();
     stmt->location = advance().location; // dok
     stmt->condition = parseExpression();
-    expect(TokenType::KwRadi, "Očekivana ključna riječ 'radi' nakon uslova u 'dok' petlji.", "P013");
-    skipNewlines();
-    stmt->body = parseBlockUntil({TokenType::KwKraj});
-    expect(TokenType::KwKraj, "Očekivana ključna riječ 'kraj' za zatvaranje 'dok' petlje.", "P014");
+    bool usedBrace = false;
+    if (match(TokenType::KwRadi)) {
+        skipNewlines();
+        if (match(TokenType::LBrace)) {
+            usedBrace = true;
+            stmt->body = parseBlockUntil({TokenType::RBrace});
+            expect(TokenType::RBrace, "Očekivana zatvorena vitičasta zagrada '}' za zatvaranje 'dok' petlje.", "P014");
+        } else {
+            stmt->body = parseBlockUntil({TokenType::KwKraj});
+        }
+    } else if (match(TokenType::LBrace)) {
+        usedBrace = true;
+        stmt->body = parseBlockUntil({TokenType::RBrace});
+        expect(TokenType::RBrace, "Očekivana zatvorena vitičasta zagrada '}' za zatvaranje 'dok' petlje.", "P014");
+    } else {
+        diagnostics_.error(DiagnosticStage::Parser, peek().location,
+                           "Očekivana ključna riječ 'radi' ili '{' nakon uslova u 'dok' petlji.", "P013");
+        skipNewlines();
+        stmt->body = parseBlockUntil({TokenType::KwKraj});
+    }
+    if (!usedBrace) {
+        expect(TokenType::KwKraj, "Očekivana ključna riječ 'kraj' za zatvaranje 'dok' petlje.", "P014");
+    }
     consumeEndOfStatement();
     return stmt;
 }
@@ -358,8 +427,13 @@ StmtPtr Parser::parseForRangeStmt() {
     expect(TokenType::KwDo, "Očekivana ključna riječ 'do' u 'ponavljaj' petlji.", "P017");
     stmt->end = parseExpression();
     skipNewlines();
-    stmt->body = parseBlockUntil({TokenType::KwKraj});
-    expect(TokenType::KwKraj, "Očekivana ključna riječ 'kraj' za zatvaranje 'ponavljaj' petlje.", "P018");
+    if (match(TokenType::LBrace)) {
+        stmt->body = parseBlockUntil({TokenType::RBrace});
+        expect(TokenType::RBrace, "Očekivana zatvorena vitičasta zagrada '}' za zatvaranje 'ponavljaj' petlje.", "P018");
+    } else {
+        stmt->body = parseBlockUntil({TokenType::KwKraj});
+        expect(TokenType::KwKraj, "Očekivana ključna riječ 'kraj' za zatvaranje 'ponavljaj' petlje.", "P018");
+    }
     consumeEndOfStatement();
     return stmt;
 }
@@ -372,8 +446,13 @@ StmtPtr Parser::parseForEachStmt() {
     expect(TokenType::KwU, "Očekivana ključna riječ 'u' u 'za svaki' petlji.", "P021");
     stmt->iterable = parseExpression();
     skipNewlines();
-    stmt->body = parseBlockUntil({TokenType::KwKraj});
-    expect(TokenType::KwKraj, "Očekivana ključna riječ 'kraj' za zatvaranje 'za svaki' petlje.", "P022");
+    if (match(TokenType::LBrace)) {
+        stmt->body = parseBlockUntil({TokenType::RBrace});
+        expect(TokenType::RBrace, "Očekivana zatvorena vitičasta zagrada '}' za zatvaranje 'za svaki' petlje.", "P022");
+    } else {
+        stmt->body = parseBlockUntil({TokenType::KwKraj});
+        expect(TokenType::KwKraj, "Očekivana ključna riječ 'kraj' za zatvaranje 'za svaki' petlje.", "P022");
+    }
     consumeEndOfStatement();
     return stmt;
 }
@@ -383,7 +462,8 @@ StmtPtr Parser::parseReturnStmt() {
     stmt->location = advance().location; // vrati
     if (!check(TokenType::Newline) && !check(TokenType::Semicolon) &&
         !check(TokenType::EndOfFile) && !check(TokenType::KwKraj) &&
-        !check(TokenType::KwInace) && !check(TokenType::KwUhvati)) {
+        !check(TokenType::KwInace) && !check(TokenType::KwUhvati) &&
+        !check(TokenType::RBrace)) {
         stmt->value = parseExpression();
     }
     consumeEndOfStatement();
@@ -394,12 +474,23 @@ StmtPtr Parser::parseTryCatchStmt() {
     auto stmt = std::make_unique<TryCatchStmt>();
     stmt->location = advance().location; // pokusaj
     skipNewlines();
-    stmt->tryBody = parseBlockUntil({TokenType::KwUhvati, TokenType::KwKraj});
+    if (match(TokenType::LBrace)) {
+        stmt->tryBody = parseBlockUntil({TokenType::RBrace});
+        expect(TokenType::RBrace, "Očekivana zatvorena vitičasta zagrada '}' za zatvaranje 'pokusaj' bloka.", "P025");
+        skipNewlines();
+    } else {
+        stmt->tryBody = parseBlockUntil({TokenType::KwUhvati, TokenType::KwKraj});
+    }
     expect(TokenType::KwUhvati, "Očekivana ključna riječ 'uhvati' nakon 'pokusaj' bloka.", "P023");
     stmt->catchVar = expectIdentifier("Očekivan je naziv promjenljive za grešku nakon 'uhvati'.", "P024");
     skipNewlines();
-    stmt->catchBody = parseBlockUntil({TokenType::KwKraj});
-    expect(TokenType::KwKraj, "Očekivana ključna riječ 'kraj' za zatvaranje 'pokusaj/uhvati' bloka.", "P025");
+    if (match(TokenType::LBrace)) {
+        stmt->catchBody = parseBlockUntil({TokenType::RBrace});
+        expect(TokenType::RBrace, "Očekivana zatvorena vitičasta zagrada '}' za zatvaranje 'uhvati' bloka.", "P025");
+    } else {
+        stmt->catchBody = parseBlockUntil({TokenType::KwKraj});
+        expect(TokenType::KwKraj, "Očekivana ključna riječ 'kraj' za zatvaranje 'pokusaj/uhvati' bloka.", "P025");
+    }
     consumeEndOfStatement();
     return stmt;
 }
@@ -428,7 +519,8 @@ StmtPtr Parser::parseImportStmt() {
 
 std::unique_ptr<FuncDeclStmt> Parser::parseFuncDecl(Visibility vis, bool isConstructor) {
     auto fn = std::make_unique<FuncDeclStmt>();
-    fn->location = advance().location; // funkcija or konstruktor
+    Token kwTok = advance(); // funkcija / fn / konstruktor
+    fn->location = kwTok.location;
     fn->visibility = vis;
     fn->isConstructor = isConstructor;
 
@@ -455,6 +547,8 @@ std::unique_ptr<FuncDeclStmt> Parser::parseFuncDecl(Visibility vis, bool isConst
         fn->returnTypeAnn = TypeAnnotation{"prazno", {}, fn->location};
     } else if (match(TokenType::KwVraca)) {
         fn->returnTypeAnn = parseTypeAnnotation();
+    } else if (check(TokenType::LBrace) || kwTok.lexeme == "fn") {
+        fn->returnTypeAnn = TypeAnnotation{"prazno", {}, fn->location};
     } else {
         diagnostics_.error(DiagnosticStage::Parser, peek().location,
                            "Očekivana ključna riječ 'vraća' i povratni tip u deklaraciji funkcije '" + fn->name + "'.",
@@ -463,8 +557,13 @@ std::unique_ptr<FuncDeclStmt> Parser::parseFuncDecl(Visibility vis, bool isConst
     }
 
     skipNewlines();
-    fn->body = parseBlockUntil({TokenType::KwKraj});
-    expect(TokenType::KwKraj, "Očekivana ključna riječ 'kraj' za zatvaranje funkcije '" + fn->name + "'.", "P033");
+    if (match(TokenType::LBrace)) {
+        fn->body = parseBlockUntil({TokenType::RBrace});
+        expect(TokenType::RBrace, "Očekivana zatvorena vitičasta zagrada '}' za zatvaranje funkcije '" + fn->name + "'.", "P033");
+    } else {
+        fn->body = parseBlockUntil({TokenType::KwKraj});
+        expect(TokenType::KwKraj, "Očekivana ključna riječ 'kraj' za zatvaranje funkcije '" + fn->name + "'.", "P033");
+    }
     consumeEndOfStatement();
     return fn;
 }
@@ -474,8 +573,11 @@ StmtPtr Parser::parseStructDecl() {
     st->location = advance().location; // zapis
     st->name = expectIdentifier("Očekivan je naziv zapisa nakon ključne riječi 'zapis'.", "P034");
     skipNewlines();
+    bool usedBrace = match(TokenType::LBrace);
+    skipNewlines();
+    TokenType endTok = usedBrace ? TokenType::RBrace : TokenType::KwKraj;
 
-    while (!isAtEnd() && !check(TokenType::KwKraj)) {
+    while (!isAtEnd() && !check(endTok)) {
         FieldDecl field;
         field.location = peek().location;
         field.visibility = Visibility::Javno;
@@ -489,7 +591,11 @@ StmtPtr Parser::parseStructDecl() {
         skipNewlines();
     }
 
-    expect(TokenType::KwKraj, "Očekivana ključna riječ 'kraj' za zatvaranje zapisa '" + st->name + "'.", "P037");
+    if (usedBrace) {
+        expect(TokenType::RBrace, "Očekivana zatvorena vitičasta zagrada '}' za zatvaranje zapisa '" + st->name + "'.", "P037");
+    } else {
+        expect(TokenType::KwKraj, "Očekivana ključna riječ 'kraj' za zatvaranje zapisa '" + st->name + "'.", "P037");
+    }
     consumeEndOfStatement();
     return st;
 }
@@ -504,9 +610,12 @@ StmtPtr Parser::parseClassDecl() {
     }
 
     skipNewlines();
+    bool usedBrace = match(TokenType::LBrace);
+    skipNewlines();
+    TokenType endTok = usedBrace ? TokenType::RBrace : TokenType::KwKraj;
     Visibility currentVis = Visibility::Javno;
 
-    while (!isAtEnd() && !check(TokenType::KwKraj)) {
+    while (!isAtEnd() && !check(endTok)) {
         if (match(TokenType::KwJavno)) {
             expect(TokenType::Colon, "Očekivana dvotačka ':' nakon 'javno'.", "P040");
             currentVis = Visibility::Javno;
@@ -552,7 +661,11 @@ StmtPtr Parser::parseClassDecl() {
         skipNewlines();
     }
 
-    expect(TokenType::KwKraj, "Očekivana ključna riječ 'kraj' za zatvaranje klase '" + cl->name + "'.", "P044");
+    if (usedBrace) {
+        expect(TokenType::RBrace, "Očekivana zatvorena vitičasta zagrada '}' za zatvaranje klase '" + cl->name + "'.", "P044");
+    } else {
+        expect(TokenType::KwKraj, "Očekivana ključna riječ 'kraj' za zatvaranje klase '" + cl->name + "'.", "P044");
+    }
     consumeEndOfStatement();
     return cl;
 }
@@ -706,6 +819,23 @@ ExprPtr Parser::parseMultiplicative() {
 }
 
 ExprPtr Parser::parseUnary() {
+    if (check(TokenType::PlusPlus) || check(TokenType::MinusMinus)) {
+        Token opTok = advance();
+        ExprPtr target = parsePostfix();
+        if (!dynamic_cast<IdentifierExpr*>(target.get()) &&
+            !dynamic_cast<MemberAccessExpr*>(target.get()) &&
+            !dynamic_cast<IndexExpr*>(target.get())) {
+            diagnostics_.error(DiagnosticStage::Parser, opTok.location,
+                               "Operator '" + opTok.lexeme + "' zahtijeva promjenljivu, polje objekta ili element kolekcije.",
+                               "P056");
+        }
+        auto inc = std::make_unique<IncDecExpr>();
+        inc->location = opTok.location;
+        inc->isIncrement = (opTok.type == TokenType::PlusPlus);
+        inc->isPrefix = true;
+        inc->target = std::move(target);
+        return inc;
+    }
     if (check(TokenType::Minus) || check(TokenType::Plus) || check(TokenType::KwNe)) {
         Token opTok = advance();
         auto un = std::make_unique<UnaryExpr>();
@@ -759,6 +889,21 @@ ExprPtr Parser::parsePostfix() {
             idxExpr->object = std::move(expr);
             idxExpr->index = std::move(idx);
             expr = std::move(idxExpr);
+        } else if (check(TokenType::PlusPlus) || check(TokenType::MinusMinus)) {
+            Token opTok = advance();
+            if (!dynamic_cast<IdentifierExpr*>(expr.get()) &&
+                !dynamic_cast<MemberAccessExpr*>(expr.get()) &&
+                !dynamic_cast<IndexExpr*>(expr.get())) {
+                diagnostics_.error(DiagnosticStage::Parser, opTok.location,
+                                   "Operator '" + opTok.lexeme + "' zahtijeva promjenljivu, polje objekta ili element kolekcije.",
+                                   "P056");
+            }
+            auto inc = std::make_unique<IncDecExpr>();
+            inc->location = opTok.location;
+            inc->isIncrement = (opTok.type == TokenType::PlusPlus);
+            inc->isPrefix = false;
+            inc->target = std::move(expr);
+            expr = std::move(inc);
         } else {
             break;
         }
@@ -775,6 +920,8 @@ ExprPtr Parser::parsePrimary() {
         auto node = std::make_unique<IntLiteralExpr>();
         node->location = tok.location;
         node->value = tok.intValue;
+        node->rawLexeme = tok.lexeme;
+        node->overflowsInt64 = tok.intOverflow;
         return node;
     }
     if (tok.type == TokenType::FloatLiteral) {
@@ -782,6 +929,8 @@ ExprPtr Parser::parsePrimary() {
         auto node = std::make_unique<FloatLiteralExpr>();
         node->location = tok.location;
         node->value = tok.floatValue;
+        node->longValue = tok.longFloatValue;
+        node->rawLexeme = tok.lexeme;
         return node;
     }
     if (tok.type == TokenType::StringLiteral) {
@@ -812,9 +961,12 @@ ExprPtr Parser::parsePrimary() {
         node->location = tok.location;
         return node;
     }
-    // Identifier, `i` in expression position, or stdlib module keyword like `tekst.duzina(...)`
+    // Identifier, `i` in expression position, stdlib module keyword (`tekst.duzina(...)`), or type cast (`veliki_cijeli(...)`)
     if (isIdentifierToken(tok.type) ||
-        (tok.type == TokenType::KwTekst && peek(1).type == TokenType::Dot)) {
+        (tok.type == TokenType::KwTekst && peek(1).type == TokenType::Dot) ||
+        ((tok.type == TokenType::KwCijeli || tok.type == TokenType::KwVelikiCijeli ||
+          tok.type == TokenType::KwDecimalni || tok.type == TokenType::KwDugiDecimalni ||
+          tok.type == TokenType::KwTekst) && peek(1).type == TokenType::LParen)) {
         advance();
         auto node = std::make_unique<IdentifierExpr>();
         node->location = tok.location;

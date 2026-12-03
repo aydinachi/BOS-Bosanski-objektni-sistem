@@ -111,6 +111,12 @@ bool BytecodeFormat::writeToFile(const BytecodeModule& module, const std::string
         uint8_t isCtor = fn.isConstructor ? 1 : 0;
         writePod(out, isCtor);
 
+        uint32_t lnCount = static_cast<uint32_t>(fn.localNames.size());
+        writePod(out, lnCount);
+        for (const auto& ln : fn.localNames) {
+            writeString(out, ln);
+        }
+
         uint32_t cc = static_cast<uint32_t>(fn.constants.size());
         writePod(out, cc);
         for (const auto& c : fn.constants) {
@@ -120,6 +126,8 @@ bool BytecodeFormat::writeToFile(const BytecodeModule& module, const std::string
                 case ConstKind::Prazno: break;
                 case ConstKind::Cijeli: writePod(out, c.intVal); break;
                 case ConstKind::Decimalni: writePod(out, c.floatVal); break;
+                case ConstKind::VelikiCijeli: writeString(out, c.strVal); break;
+                case ConstKind::DugiDecimalni: writePod(out, c.longFloatVal); break;
                 case ConstKind::Logicki: {
                     uint8_t bv = c.boolVal ? 1 : 0;
                     writePod(out, bv);
@@ -165,7 +173,7 @@ bool BytecodeFormat::readFromFile(const std::string& path, BytecodeModule& modul
         errorOut = "Neispravan format BOS bajtkod datoteke (pogrešan zaglavni potpis).";
         return false;
     }
-    if (!readPod(in, version) || version != FORMAT_VERSION) {
+    if (!readPod(in, version) || (version != 1 && version != FORMAT_VERSION)) {
         errorOut = "Nepodržana verzija BOS bajtkod formata: " + std::to_string(version) + ".";
         return false;
     }
@@ -235,6 +243,15 @@ bool BytecodeFormat::readFromFile(const std::string& path, BytecodeModule& modul
         }
         fn.isConstructor = (isCtor != 0);
 
+        if (version >= 2) {
+            uint32_t lnCount = 0;
+            if (!readPod(in, lnCount)) return false;
+            fn.localNames.resize(lnCount);
+            for (uint32_t j = 0; j < lnCount; ++j) {
+                if (!readString(in, fn.localNames[j])) return false;
+            }
+        }
+
         uint32_t cc = 0;
         if (!readPod(in, cc)) return false;
         fn.constants.resize(cc);
@@ -249,6 +266,12 @@ bool BytecodeFormat::readFromFile(const std::string& path, BytecodeModule& modul
                     break;
                 case ConstKind::Decimalni:
                     if (!readPod(in, fn.constants[j].floatVal)) return false;
+                    break;
+                case ConstKind::VelikiCijeli:
+                    if (!readString(in, fn.constants[j].strVal)) return false;
+                    break;
+                case ConstKind::DugiDecimalni:
+                    if (!readPod(in, fn.constants[j].longFloatVal)) return false;
                     break;
                 case ConstKind::Logicki: {
                     uint8_t bv = 0;

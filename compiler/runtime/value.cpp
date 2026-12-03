@@ -54,10 +54,24 @@ Value Value::cijeli(int64_t x) {
     return v;
 }
 
+Value Value::velikiCijeli(BigInt x) {
+    Value v;
+    v.kind = ValueKind::VelikiCijeli;
+    v.bigIntVal = std::move(x);
+    return v;
+}
+
 Value Value::decimalni(double x) {
     Value v;
     v.kind = ValueKind::Decimalni;
     v.floatVal = x;
+    return v;
+}
+
+Value Value::dugiDecimalni(long double x) {
+    Value v;
+    v.kind = ValueKind::DugiDecimalni;
+    v.longFloatVal = x;
     return v;
 }
 
@@ -141,9 +155,15 @@ std::string Value::toString() const {
     switch (kind) {
         case ValueKind::Prazno: return "prazno";
         case ValueKind::Cijeli: return std::to_string(intVal);
+        case ValueKind::VelikiCijeli: return bigIntVal.toString();
         case ValueKind::Decimalni: {
             std::ostringstream oss;
             oss << std::setprecision(15) << floatVal;
+            return oss.str();
+        }
+        case ValueKind::DugiDecimalni: {
+            std::ostringstream oss;
+            oss << std::setprecision(18) << longFloatVal;
             return oss.str();
         }
         case ValueKind::Logicki: return boolVal ? "tačno" : "netačno";
@@ -186,6 +206,15 @@ std::string Value::toString() const {
 
 bool Value::equals(const Value& other) const {
     if (isNumeric() && other.isNumeric()) {
+        if (isIntegral() && other.isIntegral()) {
+            if (kind == ValueKind::Cijeli && other.kind == ValueKind::Cijeli) {
+                return intVal == other.intVal;
+            }
+            return asBigInt() == other.asBigInt();
+        }
+        if (kind == ValueKind::DugiDecimalni || other.kind == ValueKind::DugiDecimalni) {
+            return asLongDouble() == other.asLongDouble();
+        }
         return asNumber() == other.asNumber();
     }
     if (kind != other.kind) return false;

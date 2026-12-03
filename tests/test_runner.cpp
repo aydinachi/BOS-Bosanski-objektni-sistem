@@ -623,6 +623,245 @@ ispisi kvadrat(12)
         return "";
     });
 
+    // 21. v0.2 syntax: braces {}, fn alias, prefix/postfix ++ and --
+    runTest("21. Sintaksa v0.2: vitičaste zagrade {}, fn sinonim, ++ i -- operatori", []() -> std::string {
+        const std::string src = R"BOS(
+zapis Brojac
+    vrijednost kao cijeli
+kraj
+
+fn saberiDva(a kao cijeli, b kao cijeli) vraća cijeli {
+    vrati a + b
+}
+
+fn pozdravi(ime kao tekst) {
+    ispisi "Zdravo " + ime
+}
+
+neka x = 5
+neka p1 = ++x
+neka p2 = x++
+ispisi p1
+ispisi p2
+ispisi x
+
+neka b = Brojac(10)
+b.vrijednost++
+--b.vrijednost
+ispisi b.vrijednost
+
+neka nizB kao niz<cijeli> = [1, 2, 3]
+nizB[1] += 3
+nizB[1]++
+ispisi nizB[1]
+
+neka suma = 0
+ako saberiDva(2, 3) == 5 {
+    ponavljaj i od 1 do 4 {
+        suma += i
+    }
+} inače {
+    suma = -1
+}
+
+dok x > 6 {
+    x--
+}
+
+pozdravi("BOS")
+ispisi suma
+ispisi x
+)BOS";
+        auto res = compileAndRun(src);
+        std::string exp = "6\n6\n7\n10\n6\nZdravo BOS\n10\n6\n";
+        if (!res.compiled || !res.executed) {
+            return "Program nije uspio: " + (res.diagnostics.empty() ? "" : res.diagnostics[0].message);
+        }
+        if (res.output != exp) {
+            return "Pogrešan izlaz:\nDobijeno:\n" + res.output + "\nOčekivano:\n" + exp;
+        }
+        return "";
+    });
+
+    // 22. Numeric type boundaries & overflow detection
+    runTest("22. Granice numeričkih tipova (MAX_CIJELI, MIN_CIJELI, decimalni, dugi_decimalni)", []() -> std::string {
+        const std::string src = R"BOS(
+koristi matematika
+ispisi MAX_CIJELI
+ispisi MIN_CIJELI
+ispisi matematika.MAX_CIJELI == MAX_CIJELI
+ispisi MAX_DECIMALNI > 1.0e300
+ispisi MIN_DECIMALNI == -MAX_DECIMALNI
+ispisi EPSILON_DECIMALNI > 0.0
+ispisi MAX_DUGI_DECIMALNI >= dugi_decimalni(MAX_DECIMALNI)
+ispisi EPSILON_DUGI_DECIMALNI <= dugi_decimalni(EPSILON_DECIMALNI)
+)BOS";
+        auto res = compileAndRun(src);
+        std::string exp =
+            "9223372036854775807\n"
+            "-9223372036854775808\n"
+            "tačno\n"
+            "tačno\n"
+            "tačno\n"
+            "tačno\n"
+            "tačno\n"
+            "tačno\n";
+        if (!res.compiled || !res.executed) {
+            return "Program nije uspio: " + (res.diagnostics.empty() ? "" : res.diagnostics[0].message);
+        }
+        if (res.output != exp) {
+            return "Pogrešan izlaz:\nDobijeno:\n" + res.output + "\nOčekivano:\n" + exp;
+        }
+
+        // Literal exceeding signed 64-bit integer assigned to cijeli must fail compilation
+        auto badOverflow = compileAndRun("neka prevelik kao cijeli = 99999999999999999999\n");
+        if (badOverflow.compiled) {
+            return "Prekoračenje opsega cijeli tipa moralo je biti odbijeno u fazi kompajliranja!";
+        }
+        return "";
+    });
+
+    // 23. Arbitrary-precision BigInt (veliki_cijeli), long double (dugi_decimalni), and casts
+    runTest("23. Tipovi velike preciznosti (veliki_cijeli, dugi_decimalni) i konverzije", []() -> std::string {
+        const std::string src = R"BOS(
+fn velikiFaktorijel(n kao cijeli) vraća veliki_cijeli {
+    neka rez kao veliki_cijeli = 1
+    ponavljaj i od 2 do n {
+        rez = rez * veliki_cijeli(i)
+    }
+    vrati rez
+}
+
+neka f30 = velikiFaktorijel(30)
+ispisi f30
+
+neka a kao veliki_cijeli = 999999999999999999999999999999
+neka b kao veliki_cijeli = 1
+ispisi a + b
+ispisi (a + b) % veliki_cijeli(10)
+
+neka dd kao dugi_decimalni = 1.0
+neka epsTest = dd + EPSILON_DUGI_DECIMALNI
+ispisi epsTest > dd
+ispisi tekst(cijeli(42.9))
+ispisi decimalni("3.25") + 0.75
+)BOS";
+        auto res = compileAndRun(src);
+        std::string exp =
+            "265252859812191058636308480000000\n"
+            "1000000000000000000000000000000\n"
+            "0\n"
+            "tačno\n"
+            "42\n"
+            "4\n";
+        if (!res.compiled || !res.executed) {
+            return "Program nije uspio: " + (res.diagnostics.empty() ? "" : res.diagnostics[0].message);
+        }
+        if (res.output != exp) {
+            return "Pogrešan izlaz:\nDobijeno:\n" + res.output + "\nOčekivano:\n" + exp;
+        }
+        return "";
+    });
+
+    // 24. Source-level VM Debugger: breakpoints, StepOver, snapshot inspection, and Stop
+    runTest("24. VM Debugger: breakpointi, StepOver, pregled promjenljivih i Stop", []() -> std::string {
+        const std::string src =
+            "fn pomocna(k kao cijeli) vraća cijeli {\n" // 1
+            "    neka uvecano = k + 10\n"             // 2
+            "    vrati uvecano\n"                      // 3
+            "}\n"                                      // 4
+            "neka x = 5\n"                             // 5
+            "neka y = pomocna(x)\n"                    // 6
+            "neka z = y + 1\n"                         // 7
+            "ispisi z\n";                              // 8
+
+        bos::DiagnosticEngine diag;
+        bos::Lexer lex(src, "dbg.bos", diag);
+        auto toks = lex.tokenize();
+        bos::Parser parser(toks, "dbg.bos", diag);
+        auto prog = parser.parseProgram();
+        bos::SemanticAnalyzer sem(diag);
+        sem.analyze(prog);
+        if (diag.hasErrors()) return diag.formatAll();
+        bos::IRGenerator gen(sem.symbols(), diag);
+        auto mod = gen.generate(prog);
+        if (diag.hasErrors()) return diag.formatAll();
+
+        struct ScriptedDebugger : public bos::DebugController {
+            std::vector<bos::DebugSnapshot> snapshots;
+            std::vector<bos::DebugAction> actions;
+            size_t idx = 0;
+            bos::DebugAction onPause(const bos::DebugSnapshot& snapshot,
+                                     std::unordered_set<int32_t>&) override {
+                snapshots.push_back(snapshot);
+                if (idx < actions.size()) {
+                    return actions[idx++];
+                }
+                return bos::DebugAction::Continue;
+            }
+        };
+
+        // Pass 1: Breakpoint at line 6, StepOver to line 7 (skips pomocna body), then Continue
+        {
+            ScriptedDebugger dbg;
+            dbg.actions = {bos::DebugAction::StepOver, bos::DebugAction::Continue};
+            std::ostringstream out;
+            bos::VMOptions opts;
+            opts.output = &out;
+            opts.initialBreakpoints = {6};
+            opts.debugger = &dbg;
+            bos::VirtualMachine vm(opts);
+            auto vmRes = vm.execute(mod, diag);
+            if (!vmRes.ok) return "Debugger Pass 1 nije uspio: " + vmRes.runtimeError;
+            if (dbg.snapshots.size() != 2) {
+                return "Očekivane 2 pauze u Pass 1, dobijeno: " + std::to_string(dbg.snapshots.size());
+            }
+            if (dbg.snapshots[0].line != 6 || dbg.snapshots[1].line != 7) {
+                return "StepOver nije preskočio na liniju 7 (linije: " +
+                       std::to_string(dbg.snapshots[0].line) + ", " +
+                       std::to_string(dbg.snapshots[1].line) + ")";
+            }
+            bool foundY = false;
+            for (const auto& g : dbg.snapshots[1].globals) {
+                if (g.name == "y" && g.value == "15") foundY = true;
+            }
+            if (!foundY) return "Debugger globals snapshot na liniji 7 ne sadrži y = 15.";
+            if (out.str() != "16\n") return "Neočekivan izlaz nakon Continue: " + out.str();
+        }
+
+        // Pass 2: Breakpoint inside helper function at line 2 -> inspect callStack & locals, then Stop
+        {
+            ScriptedDebugger dbg;
+            dbg.actions = {bos::DebugAction::Stop};
+            std::ostringstream out;
+            bos::VMOptions opts;
+            opts.output = &out;
+            opts.initialBreakpoints = {2};
+            opts.debugger = &dbg;
+            bos::VirtualMachine vm(opts);
+            auto vmRes = vm.execute(mod, diag);
+            if (!vmRes.ok) return "Debugger Pass 2 nije uspio: " + vmRes.runtimeError;
+            if (dbg.snapshots.size() != 1 || dbg.snapshots[0].line != 2) {
+                return "Očekivana pauza na liniji 2 unutar pomocna().";
+            }
+            if (dbg.snapshots[0].callStack.size() != 2 ||
+                dbg.snapshots[0].callStack[0].functionName != "pomocna") {
+                return "CallStack u pomocna() nije ispravan.";
+            }
+            bool foundParamK = false;
+            for (const auto& l : dbg.snapshots[0].locals) {
+                if (!l.name.empty() && l.name[0] == '$') {
+                    return "Privremena interna promjenljiva procurila u locals: " + l.name;
+                }
+                if (l.name == "k" && l.value == "5") foundParamK = true;
+            }
+            if (!foundParamK) return "Lokalni parametar k = 5 nije pronađen u snapshotu.";
+            if (!out.str().empty()) return "DebugAction::Stop je trebao zaustaviti program prije ispisa.";
+        }
+
+        return "";
+    });
+
     int passedCount = 0;
     for (const auto& r : reports) {
         if (r.passed) passedCount++;
@@ -640,7 +879,7 @@ ispisi kvadrat(12)
         }
         std::cout << "\n  ]\n}\n";
     } else {
-        std::cout << "=== BOS v0.1 Automatski Testovi ===\n\n";
+        std::cout << "=== BOS v0.2 Automatski Testovi ===\n\n";
         for (const auto& r : reports) {
             std::cout << (r.passed ? "[PROŠAO] " : "[PAO]    ") << r.name << "\n";
             if (!r.passed && !r.details.empty()) {
@@ -652,3 +891,4 @@ ispisi kvadrat(12)
 
     return (passedCount == static_cast<int>(reports.size())) ? 0 : 1;
 }
+

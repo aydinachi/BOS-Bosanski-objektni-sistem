@@ -13,13 +13,16 @@ enum class ConstKind : uint8_t {
     Decimalni = 2,
     Logicki = 3,
     Znak = 4,
-    Tekst = 5
+    Tekst = 5,
+    VelikiCijeli = 6,
+    DugiDecimalni = 7
 };
 
 struct Constant {
     ConstKind kind = ConstKind::Prazno;
     int64_t intVal = 0;
     double floatVal = 0.0;
+    long double longFloatVal = 0.0L;
     bool boolVal = false;
     char32_t charVal = 0;
     std::string strVal;
@@ -27,6 +30,8 @@ struct Constant {
     static Constant prazno() { return Constant{}; }
     static Constant cijeli(int64_t v) { Constant c; c.kind = ConstKind::Cijeli; c.intVal = v; return c; }
     static Constant decimalni(double v) { Constant c; c.kind = ConstKind::Decimalni; c.floatVal = v; return c; }
+    static Constant velikiCijeli(std::string digits) { Constant c; c.kind = ConstKind::VelikiCijeli; c.strVal = std::move(digits); return c; }
+    static Constant dugiDecimalni(long double v) { Constant c; c.kind = ConstKind::DugiDecimalni; c.longFloatVal = v; return c; }
     static Constant logicki(bool v) { Constant c; c.kind = ConstKind::Logicki; c.boolVal = v; return c; }
     static Constant znak(char32_t v) { Constant c; c.kind = ConstKind::Znak; c.charVal = v; return c; }
     static Constant tekst(std::string s) { Constant c; c.kind = ConstKind::Tekst; c.strVal = std::move(s); return c; }
@@ -53,6 +58,7 @@ enum class OpCode : uint8_t {
     MOD = 24,
     NEG = 25,
     NOT = 26,
+    CAST = 27,           // a = targetKind (1=cijeli, 2=decimalni, 3=veliki_cijeli, 4=dugi_decimalni, 5=tekst)
 
     EQ = 30,
     NEQ = 31,
@@ -109,6 +115,7 @@ struct FunctionIR {
     int32_t paramCount = 0;
     int32_t localCount = 0;
     bool isConstructor = false;
+    std::vector<std::string> localNames;
     std::vector<Instruction> code;
     std::vector<Constant> constants;
 
