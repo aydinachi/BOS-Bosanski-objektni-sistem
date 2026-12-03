@@ -1,6 +1,6 @@
 import express from 'express';
 import { createServer as createViteServer } from 'vite';
-import { spawn } from 'child_process';
+import { spawn, execFileSync } from 'child_process';
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
@@ -17,6 +17,37 @@ const DOCS_DIR = path.join(ROOT_DIR, 'docs');
 const WORKSPACE_DIR = path.join(ROOT_DIR, 'workspace');
 const SANDBOX_DIR = '/tmp/bos_sandbox';
 const RUNS_DIR = '/tmp/bos_runs';
+
+function ensureExecutable(binPath: string): boolean {
+  if (!fs.existsSync(binPath)) return false;
+  try {
+    fs.accessSync(binPath, fs.constants.X_OK);
+    return true;
+  } catch {
+    try {
+      fs.chmodSync(binPath, 0o755);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+}
+
+function ensureBinariesReady(): boolean {
+  if (ensureExecutable(BOS_BIN) && ensureExecutable(BOS_TESTS_BIN)) {
+    return true;
+  }
+  try {
+    execFileSync('make', ['test'], { cwd: ROOT_DIR, stdio: 'pipe' });
+  } catch {
+    try {
+      execFileSync('make', [], { cwd: ROOT_DIR, stdio: 'pipe' });
+    } catch {
+      return false;
+    }
+  }
+  return ensureExecutable(BOS_BIN);
+}
 
 function ensureDirs() {
   fs.mkdirSync(WORKSPACE_DIR, { recursive: true });
@@ -60,6 +91,7 @@ function runBinary(
   timeoutMs = 5000
 ): Promise<ExecResult> {
   return new Promise((resolve) => {
+    ensureExecutable(binPath);
     const child = spawn(binPath, args, {
       cwd: ROOT_DIR,
       stdio: ['pipe', 'pipe', 'pipe'],
@@ -101,20 +133,21 @@ function runBinary(
 
 async function startServer() {
   ensureDirs();
+  ensureBinariesReady();
 
   const app = express();
   app.use(express.json({ limit: '256kb' }));
 
   // Compiler version info
   app.get('/api/version', async (_req, res) => {
-    if (!fs.existsSync(BOS_BIN)) {
+    if (!ensureBinariesReady()) {
       return res.status(503).json({
         ok: false,
         error: 'BOS kompajler binarni fajl (bin/bos) još nije izgrađen.',
       });
     }
     const r = await runBinary(BOS_BIN, ['verzija']);
-    res.json({ ok: r.exitCode === 0, versionText: r.stdout.trim() });
+    res.json({ ok: r.exitCode === 0, versionText: r.stdout.trim() || 'BOS 0.1.0' });
   });
 
   // List workspace .bos files
@@ -178,16 +211,39 @@ async function startServer() {
 
   // Execute, Compile (.bosb), or Check a BOS program via the real C++17 compiler
   app.post('/api/bos/execute', async (req, res) => {
-    if (!fs.existsSync(BOS_BIN)) {
-      return res.status(503).json({
+    const action = req.body?.action;
+    if (action !== 'pokreni' && action !== 'prevedi' && action !== 'provjeri') {
+      return res.status(400).json({
         ok: false,
-        error: 'BOS kompajler (bin/bos) nije dostupan.',
+        command: 'pokreni',
+        backend: 'BOS Bytecode VM v0.1 (.bosb)',
+        elapsedMs: 0,
+        stepsExecuted: 0,
+        output: '',
+        compileNote: '',
+        ast: '',
+        ir: '',
+        tokens: [],
+        diagnostics: [],
+        error: 'Nepoznata akcija kompajlera.',
       });
     }
 
-    const action = req.body?.action;
-    if (action !== 'pokreni' && action !== 'prevedi' && action !== 'provjeri') {
-      return res.status(400).json({ ok: false, error: 'Nepoznata akcija kompajlera.' });
+    if (!ensureBinariesReady()) {
+      return res.status(503).json({
+        ok: false,
+        command: action,
+        backend: 'BOS Bytecode VM v0.1 (.bosb)',
+        elapsedMs: 0,
+        stepsExecuted: 0,
+        output: '',
+        compileNote: '',
+        ast: '',
+        ir: '',
+        tokens: [],
+        diagnostics: [],
+        error: 'BOS kompajler (bin/bos) nije dostupan.',
+      });
     }
 
     const code = typeof req.body?.code === 'string' ? req.body.code : '';
@@ -242,8 +298,19 @@ async function startServer() {
       } catch {
         return res.status(500).json({
           ok: false,
-          error: 'Neočekivan izlaz kompajlera.',
-          rawStderr: execRes.stderr,
+          command: action,
+          backend: 'BOS Bytecode VM v0.1 (.bosb)',
+          elapsedMs: 0,
+          stepsExecuted: 0,
+          output: '',
+          compileNote: '',
+          ast: '',
+          ir: '',
+          tokens: [],
+          diagnostics: [],
+          error: execRes.stderr
+            ? `Neočekivan izlaz kompajlera: ${execRes.stderr}`
+            : 'Neočekivan izlaz kompajlera.',
         });
       }
 
@@ -289,15 +356,27 @@ async function startServer() {
 
   // Run real C++ automated test suite
   app.post('/api/bos/tests', async (_req, res) => {
-    if (!fs.existsSync(BOS_TESTS_BIN)) {
-      return res.status(503).json({ ok: false, error: 'Testni binarni fajl nije pronađen.' });
+    if (!ensureBinariesReady() || !ensureExecutable(BOS_TESTS_BIN)) {
+      return res.status(503).json({
+        ok: false,
+        passed: 0,
+        total: 0,
+        tests: [],
+        error: 'Testni binarni fajl nije pronađen.',
+      });
     }
     const r = await runBinary(BOS_TESTS_BIN, ['--json'], '', 10000);
     try {
       const data = JSON.parse(r.stdout);
       res.json({ ok: r.exitCode === 0, ...data });
     } catch {
-      res.status(500).json({ ok: false, error: 'Greška pri pokretanju testova.', stderr: r.stderr });
+      res.status(500).json({
+        ok: false,
+        passed: 0,
+        total: 0,
+        tests: [],
+        error: r.stderr ? `Greška pri pokretanju testova: ${r.stderr}` : 'Greška pri pokretanju testova.',
+      });
     }
   });
 

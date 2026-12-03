@@ -44,6 +44,11 @@ export default function TestSuitePanel({ result, running, onRunTests }: TestSuit
 
         {result && (
           <div className="space-y-4">
+            {result.error && (
+              <div className="rounded-lg border border-red-500/40 bg-red-950/30 px-4 py-3 text-xs font-mono text-red-300">
+                {result.error}
+              </div>
+            )}
             <div className="flex items-center justify-between text-sm px-1">
               <div className="flex items-center gap-3 text-slate-300">
                 <span className={result.ok ? 'text-emerald-400 font-semibold' : 'text-red-400 font-semibold'}>
@@ -66,7 +71,7 @@ export default function TestSuitePanel({ result, running, onRunTests }: TestSuit
                   </tr>
                 </thead>
                 <tbody>
-                  {result.tests.map((t, idx) => (
+                  {(result.tests ?? []).map((t, idx) => (
                     <tr
                       key={idx}
                       className="border-b border-slate-800/50 last:border-b-0 hover:bg-slate-800/30 transition-colors"

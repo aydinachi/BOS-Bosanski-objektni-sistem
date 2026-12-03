@@ -108,12 +108,13 @@ export default function App() {
     const model = editor.getModel();
     if (!model) return;
 
-    if (!execResult || !execResult.diagnostics.length) {
+    const diagnostics = execResult?.diagnostics ?? [];
+    if (diagnostics.length === 0) {
       monaco.editor.setModelMarkers(model, 'bos', []);
       return;
     }
 
-    const markers: monaco.editor.IMarkerData[] = execResult.diagnostics.map((d) => ({
+    const markers: monaco.editor.IMarkerData[] = diagnostics.map((d) => ({
       severity:
         d.level === 'upozorenje'
           ? monaco.MarkerSeverity.Warning
@@ -177,7 +178,7 @@ export default function App() {
       try {
         const res = await executeBos(action, activeFile, code, stdinValue);
         setExecResult(res);
-        if (!res.ok && res.diagnostics.length > 0) {
+        if (!res.ok && (res.diagnostics?.length ?? 0) > 0) {
           setBottomTab('diagnostics');
         } else {
           setBottomTab('terminal');
@@ -281,7 +282,9 @@ export default function App() {
   };
 
   const activeCode = activeFile ? fileContents[activeFile] ?? '' : '';
-  const diagCount = execResult?.diagnostics?.length ?? 0;
+  const diagnostics = execResult?.diagnostics ?? [];
+  const tokens = execResult?.tokens ?? [];
+  const diagCount = diagnostics.length;
 
   return (
     <div className="h-screen w-screen flex flex-col overflow-hidden bg-[#0B0F17] text-slate-100">
@@ -655,7 +658,7 @@ export default function App() {
                   >
                     <List className="w-3.5 h-3.5" />
                     <span>
-                      Tokeni{execResult ? ` (${execResult.tokens.length})` : ''}
+                      Tokeni{execResult ? ` (${tokens.length})` : ''}
                     </span>
                   </button>
                 </div>
@@ -668,8 +671,8 @@ export default function App() {
                     <span aria-hidden="true">·</span>
                     <span>bos {execResult.command}</span>
                     <span aria-hidden="true">·</span>
-                    <span>{execResult.elapsedMs.toFixed(2)} ms</span>
-                    {execResult.command === 'pokreni' && execResult.stepsExecuted > 0 && (
+                    <span>{(execResult.elapsedMs ?? 0).toFixed(2)} ms</span>
+                    {execResult.command === 'pokreni' && (execResult.stepsExecuted ?? 0) > 0 && (
                       <>
                         <span aria-hidden="true">·</span>
                         <span>{execResult.stepsExecuted} VM instr.</span>
@@ -728,9 +731,13 @@ export default function App() {
                       </>
                     )}
 
-                    {!execResult.ok && execResult.diagnostics.length > 0 && (
+                    {!execResult.ok && execResult.error && (
+                      <div className="text-red-400 whitespace-pre-wrap">{execResult.error}</div>
+                    )}
+
+                    {!execResult.ok && diagnostics.length > 0 && (
                       <div className="space-y-1.5 pt-1">
-                        {execResult.diagnostics.map((d, i) => (
+                        {diagnostics.map((d, i) => (
                           <div key={i} className="text-red-400 whitespace-pre-wrap">
                             {d.formatted}
                           </div>
@@ -739,13 +746,18 @@ export default function App() {
                     )}
                   </div>
                 ) : bottomTab === 'diagnostics' ? (
-                  execResult.diagnostics.length === 0 ? (
+                  diagnostics.length === 0 && !execResult.error ? (
                     <div className="text-emerald-400">
                       Nema pronađenih grešaka ni upozorenja.
                     </div>
                   ) : (
                     <div className="space-y-1.5">
-                      {execResult.diagnostics.map((d, idx) => (
+                      {execResult.error && (
+                        <div className="px-3 py-2 rounded bg-[#0E131F] border border-red-500/40 text-red-400">
+                          {execResult.error}
+                        </div>
+                      )}
+                      {diagnostics.map((d, idx) => (
                         <button
                           key={idx}
                           onClick={() => jumpToDiagnostic(d)}
@@ -793,7 +805,7 @@ export default function App() {
                         </tr>
                       </thead>
                       <tbody>
-                        {execResult.tokens.map((t, i) => (
+                        {tokens.map((t, i) => (
                           <tr
                             key={i}
                             className="border-b border-slate-800/40 text-slate-200 hover:bg-slate-800/30"

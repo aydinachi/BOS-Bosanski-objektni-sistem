@@ -97,12 +97,36 @@ export async function executeBos(
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ action, filename, code, stdin }),
   });
-  return res.json();
+  const data = await res.json();
+  return {
+    ok: Boolean(data?.ok),
+    command: data?.command ?? action,
+    backend: data?.backend ?? 'BOS Bytecode VM v0.1 (.bosb)',
+    elapsedMs: typeof data?.elapsedMs === 'number' ? data.elapsedMs : 0,
+    stepsExecuted: typeof data?.stepsExecuted === 'number' ? data.stepsExecuted : 0,
+    output: typeof data?.output === 'string' ? data.output : '',
+    compileNote: typeof data?.compileNote === 'string' ? data.compileNote : '',
+    artifactName: data?.artifactName ?? '',
+    bytecodeSize: typeof data?.bytecodeSize === 'number' ? data.bytecodeSize : 0,
+    bytecodeHexPreview: data?.bytecodeHexPreview ?? '',
+    ast: typeof data?.ast === 'string' ? data.ast : '',
+    ir: typeof data?.ir === 'string' ? data.ir : '',
+    tokens: Array.isArray(data?.tokens) ? data.tokens : [],
+    diagnostics: Array.isArray(data?.diagnostics) ? data.diagnostics : [],
+    error: typeof data?.error === 'string' ? data.error : undefined,
+  };
 }
 
 export async function runTestSuite(): Promise<BosTestSuiteResponse> {
   const res = await fetch('/api/bos/tests', { method: 'POST' });
-  return res.json();
+  const data = await res.json();
+  return {
+    ok: Boolean(data?.ok),
+    passed: typeof data?.passed === 'number' ? data.passed : 0,
+    total: typeof data?.total === 'number' ? data.total : 0,
+    tests: Array.isArray(data?.tests) ? data.tests : [],
+    error: typeof data?.error === 'string' ? data.error : undefined,
+  };
 }
 
 export async function fetchDocs(): Promise<BosDocsResponse> {
