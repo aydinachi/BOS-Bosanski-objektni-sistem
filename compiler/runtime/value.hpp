@@ -30,24 +30,9 @@ enum class ValueKind {
 };
 
 struct Value;
-
-struct ListObject {
-    std::vector<Value> elements;
-};
-
-struct DictObject {
-    std::vector<std::pair<std::string, Value>> entries; // preserves insertion order
-    Value* find(const std::string& key);
-    const Value* find(const std::string& key) const;
-    void set(const std::string& key, Value val);
-    bool erase(const std::string& key);
-};
-
-struct ObjectInstance {
-    std::string typeName;
-    bool isClass = false;
-    std::unordered_map<std::string, Value> fields;
-};
+struct ListObject;
+struct DictObject;
+struct ObjectInstance;
 
 struct ErrorObject {
     std::string message;
@@ -129,6 +114,24 @@ struct Value {
 
     std::string toString() const;
     bool equals(const Value& other) const;
+};
+
+struct ListObject {
+    std::vector<Value> elements;
+};
+
+struct DictObject {
+    std::vector<std::pair<std::string, Value>> entries; // preserves insertion order
+    Value* find(const std::string& key);
+    const Value* find(const std::string& key) const;
+    void set(const std::string& key, Value val);
+    bool erase(const std::string& key);
+};
+
+struct ObjectInstance {
+    std::string typeName;
+    bool isClass = false;
+    std::unordered_map<std::string, Value> fields;
 };
 
 } // namespace bos
