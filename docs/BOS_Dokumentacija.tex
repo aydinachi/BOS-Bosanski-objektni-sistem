@@ -50,8 +50,8 @@
   linkcolor=bosNavy,
   urlcolor=bosAmberDark,
   citecolor=bosNavy,
-  pdftitle={BOS — Bosanski objektni sistem v0.2.0: Tehnička dokumentacija},
-  pdfauthor={BOS Tim}
+  pdftitle={BOS — Bosanski objektni sistem v0.2.0: Zadatak — Izrada vlastitog jezika},
+  pdfauthor={Ajdin Beganović, Amna Hrustić}
 ]{hyperref}
 
 % --- Paleta boja (usklađena sa BOS Studio temom) ---
@@ -188,10 +188,10 @@
 % Kada dodate slike u folder slike/, odkomentarišite \includegraphics liniju
 % i zakomentarišite okvir ispod.
 \newcommand{\bosscreenshot}[3]{%
-  \begin{figure}[H]
+  \begin{figure}[htbp]
     \centering
     % --- KADA PRILOŽITE SLIKU, ODKOMENTARIŠITE SLJEDEĆU LINIJU: ---
-    % \includegraphics[width=0.95\textwidth]{slike/#1}
+    % \includegraphics[width=0.88\textwidth,height=0.40\textheight,keepaspectratio]{slike/#1}
     % --- I ZAKOMENTARIŠITE OKVIR ISPOD: ---
     \fcolorbox{bosShotBorder}{bosShotBg}{%
       \parbox{0.92\textwidth}{%
@@ -219,7 +219,12 @@
 % ============================================================================
 \begin{titlepage}
   \centering
-  \vspace*{1.5cm}
+  \vspace*{0.6cm}
+
+  {\large\bfseries\textcolor{bosNavy}{ELEKTROTEHNIČKI FAKULTET SARAJEVO}}\\[0.15cm]
+  {\normalsize\textcolor{bosSlate}{Predmet: \textbf{Programski jezici i prevodioci}}}
+
+  \vspace{1.2cm}
 
   {\color{bosAmberDark}\rule{0.9\textwidth}{2.5pt}}\\[0.5cm]
   {\Huge\bfseries\textcolor{bosNavy}{BOS}}\\[0.2cm]
@@ -228,11 +233,12 @@
   \textcolor{bosAmberDark}{\textbf{bajtkod virtuelna mašina, BOS Studio IDE i VS Code ekstenzija}}}\\[0.45cm]
   {\color{bosAmberDark}\rule{0.9\textwidth}{2.5pt}}
 
-  \vspace{1.8cm}
+  \vspace{1.4cm}
 
-  {\Large\textbf{Tehnička i projektna dokumentacija}}
+  {\Large\bfseries\textcolor{bosNavy}{Zadatak: Izrada vlastitog jezika}}\\[0.25cm]
+  {\large\textbf{Tehnička i projektna dokumentacija}}
 
-  \vspace{0.8cm}
+  \vspace{0.7cm}
   \parbox{0.82\textwidth}{\centering\normalsize\textcolor{bosMuted}{
     Detaljan pregled dizajna jezika, gramatike, semantike, arhitekture C++17 kompajlera,
     arbitrarne aritmetike (\texttt{BigInt}), binarnog \texttt{.bosb} v2 formata,
@@ -240,9 +246,15 @@
     VS Code ekstenzije i automatskog testiranja.
   }}
 
-  \vspace{2.2cm}
+  \vspace{1.4cm}
+
+  {\large\textbf{Izradili:} Ajdin Beganović \quad\&\quad Amna Hrustić}
+
+  \vspace{1.2cm}
 
   \begin{tabular}{rl}
+    \textbf{Predmet:}            & Programski jezici i prevodioci \\
+    \textbf{Zadatak:}            & Izrada vlastitog jezika \\
     \textbf{Naziv sistema:}      & BOS (\textit{Bosanski objektni sistem}) \\
     \textbf{Ekstenzije datoteka:} & \texttt{.bos} (izvorni kod), \texttt{.bosb} (binarni bajtkod v2) \\
     \textbf{Verzija:}            & \texttt{0.2.0} (\texttt{FORMAT\_VERSION = 2}) \\
