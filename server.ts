@@ -292,6 +292,7 @@ async function startServer() {
       'README.md',
       'LICENSE',
       'CONTRIBUTING.md',
+      '.gitignore',
     ];
     const existing = candidates.filter((entry) => fs.existsSync(path.join(ROOT_DIR, entry)));
     if (existing.length === 0) {
@@ -343,7 +344,10 @@ with zipfile.ZipFile(out_zip, 'w', compression=zipfile.ZIP_DEFLATED, compresslev
             zf.write(full, entry)
         elif os.path.isdir(full):
             for dirpath, dirnames, filenames in os.walk(full):
-                dirnames[:] = sorted([d for d in dirnames if d not in skip_dirs])
+                dirnames[:] = sorted([
+                    d for d in dirnames
+                    if d not in skip_dirs and os.path.relpath(os.path.join(dirpath, d), root).replace(os.sep, '/') != 'public/assets/aistudio'
+                ])
                 for fn in sorted(filenames):
                     if fn.endswith('.bosb') or fn == '.DS_Store':
                         continue
@@ -378,7 +382,8 @@ with zipfile.ZipFile(out_zip, 'w', compression=zipfile.ZIP_DEFLATED, compresslev
               }
             } else if (st.isDirectory()) {
               const base = path.basename(src);
-              if (skipDirs.has(base)) return;
+              const relDir = path.relative(ROOT_DIR, src).split(path.sep).join('/');
+              if (skipDirs.has(base) || relDir === 'public/assets/aistudio') return;
               fs.mkdirSync(dst, { recursive: true });
               for (const name of fs.readdirSync(src)) {
                 copyFiltered(path.join(src, name), path.join(dst, name));
