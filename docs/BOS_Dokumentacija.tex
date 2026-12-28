@@ -1,0 +1,1265 @@
+% ============================================================================
+%  BOS — Bosanski objektni sistem (v0.2.0)
+%  Opširna tehnička i projektna dokumentacija
+%
+%  Prevođenje (pdflatex):   pdflatex BOS_Dokumentacija.tex (dvaput za sadržaj)
+%  Preporuka za Overleaf:   pdflatex (radi direktno bez izmjena)
+%  Napomena za babel:       Ako vaša LaTeX distribucija nema paket bosnian,
+%                           zamijenite [bosnian] sa [croatian] ili [serbian].
+%  Slike (screenshotovi):   Smjestite PNG fajlove u poddirektorij slike/
+%                           i odkomentarišite liniju \includegraphics u makrou
+%                           \bosscreenshot ispod (ili zamijenite blok).
+% ============================================================================
+\documentclass[11pt,a4paper]{report}
+
+% --- Kodiranje, jezik i fontovi ---
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[bosnian]{babel}
+\usepackage{lmodern}
+\usepackage{microtype}
+
+% --- Margine i izgled stranice ---
+\usepackage[top=2.4cm,bottom=2.4cm,left=2.3cm,right=2.3cm]{geometry}
+\usepackage{fancyhdr}
+\usepackage{titlesec}
+\usepackage{setspace}
+\onehalfspacing
+
+% --- Matematika, tabele, slike, boje ---
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{float}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{multirow}
+\usepackage{enumitem}
+\usepackage{caption}
+\usepackage{listings}
+
+% --- Dijagrami (TikZ) ---
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric,fit,backgrounds}
+
+% --- Hiperlinkovi (uvijek pri kraju preambule) ---
+\usepackage[
+  colorlinks=true,
+  linkcolor=bosNavy,
+  urlcolor=bosAmberDark,
+  citecolor=bosNavy,
+  pdftitle={BOS — Bosanski objektni sistem v0.2.0: Tehnička dokumentacija},
+  pdfauthor={BOS Tim}
+]{hyperref}
+
+% --- Paleta boja (usklađena sa BOS Studio temom) ---
+\definecolor{bosNavy}{HTML}{0E131F}
+\definecolor{bosSlate}{HTML}{1E293B}
+\definecolor{bosMuted}{HTML}{64748B}
+\definecolor{bosAmber}{HTML}{F59E0B}
+\definecolor{bosAmberDark}{HTML}{B45309}
+\definecolor{bosAmberBg}{HTML}{FFFBEB}
+\definecolor{bosCodeBg}{HTML}{F8FAFC}
+\definecolor{bosCodeBorder}{HTML}{CBD5E1}
+\definecolor{bosGreen}{HTML}{059669}
+\definecolor{bosSky}{HTML}{0284C7}
+\definecolor{bosRed}{HTML}{DC2626}
+\definecolor{bosShotBg}{HTML}{F1F5F9}
+\definecolor{bosShotBorder}{HTML}{94A3B8}
+
+% --- Zaglavlja i podnožja ---
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\textcolor{bosMuted}{BOS — Bosanski objektni sistem (v0.2.0)}}
+\fancyhead[R]{\small\textcolor{bosMuted}{\nouppercase{\leftmark}}}
+\fancyfoot[C]{\small\textcolor{bosMuted}{\thepage}}
+\renewcommand{\headrulewidth}{0.4pt}
+\renewcommand{\footrulewidth}{0pt}
+
+% --- Formatiranje naslova ---
+\titleformat{\chapter}[display]
+  {\normalfont\huge\bfseries\color{bosNavy}}
+  {\filright\Large\textcolor{bosAmberDark}{\MakeUppercase{\chaptertitlename}\ \thechapter}}
+  {6pt}
+  {\titlerule[1.2pt]\vspace{10pt}\filright}
+\titlespacing*{\chapter}{0pt}{-10pt}{18pt}
+
+\titleformat{\section}
+  {\normalfont\Large\bfseries\color{bosNavy}}
+  {\textcolor{bosAmberDark}{\thesection}}{0.8em}{}
+\titleformat{\subsection}
+  {\normalfont\large\bfseries\color{bosSlate}}
+  {\thesubsection}{0.7em}{}
+
+% --- Stil za BOS programski kod u listings paketu ---
+\lstdefinelanguage{BOS}{
+  morekeywords={
+    neka,stalno,kao,funkcija,fn,vraca,vrati,
+    ako,inace,onda,kraj,
+    ponavljaj,od,do,za,svaki,u,dok,radi,prekini,nastavi,
+    ispisi,ucitaj,
+    zapis,klasa,javno,privatno,nasljeduje,konstruktor,ovaj,
+    pokusaj,uhvati,baci,
+    koristi,se,
+    i,ili,ne,
+    tacno,netacno,prazno,
+    cijeli,veliki_cijeli,decimalni,dugi_decimalni,tekst,znak,logicki,
+    niz,lista,rjecnik,Greska,Datoteka
+  },
+  sensitive=true,
+  morecomment=[l]{//},
+  morecomment=[s]{/*}{*/},
+  morestring=[b]"
+}
+
+\lstdefinestyle{bosStyle}{
+  language=BOS,
+  backgroundcolor=\color{bosCodeBg},
+  basicstyle=\ttfamily\footnotesize\color{bosNavy},
+  keywordstyle=\bfseries\color{bosAmberDark},
+  commentstyle=\itshape\color{bosMuted},
+  stringstyle=\color{bosGreen},
+  numberstyle=\tiny\color{bosMuted},
+  numbers=left,
+  numbersep=8pt,
+  frame=single,
+  rulecolor=\color{bosCodeBorder},
+  frameround=tttt,
+  breaklines=true,
+  breakatwhitespace=true,
+  showstringspaces=false,
+  tabsize=4,
+  captionpos=b,
+  xleftmargin=12pt,
+  framexleftmargin=8pt,
+  aboveskip=10pt,
+  belowskip=10pt,
+  extendedchars=true,
+  inputencoding=utf8,
+  literate=
+    {č}{{\v{c}}}1 {Č}{{\v{C}}}1
+    {ć}{{\'c}}1   {Ć}{{\'C}}1
+    {ž}{{\v{z}}}1 {Ž}{{\v{Z}}}1
+    {š}{{\v{s}}}1 {Š}{{\v{S}}}1
+    {đ}{{\dj}}1   {Đ}{{\DJ}}1
+    {→}{{$\rightarrow$}}1
+}
+
+\lstdefinestyle{bashStyle}{
+  language=bash,
+  backgroundcolor=\color{bosCodeBg},
+  basicstyle=\ttfamily\footnotesize\color{bosNavy},
+  keywordstyle=\bfseries\color{bosSky},
+  commentstyle=\itshape\color{bosMuted},
+  stringstyle=\color{bosGreen},
+  frame=single,
+  rulecolor=\color{bosCodeBorder},
+  breaklines=true,
+  showstringspaces=false,
+  aboveskip=8pt,
+  belowskip=8pt,
+  literate=
+    {č}{{\v{c}}}1 {Č}{{\v{C}}}1
+    {ć}{{\'c}}1   {Ć}{{\'C}}1
+    {ž}{{\v{z}}}1 {Ž}{{\v{Z}}}1
+    {š}{{\v{s}}}1 {Š}{{\v{S}}}1
+    {đ}{{\dj}}1   {Đ}{{\DJ}}1
+}
+
+\lstset{style=bosStyle}
+
+% --- Makro za napomene ---
+\newcommand{\bosnapomena}[2]{%
+  \begin{center}
+  \fcolorbox{bosAmberDark}{bosAmberBg}{%
+    \parbox{0.94\textwidth}{%
+      \vspace{4pt}
+      \textbf{\textcolor{bosAmberDark}{#1:}} #2
+      \vspace{4pt}
+    }%
+  }
+  \end{center}
+}
+
+% --- Makro za mjesto za screenshot ---
+% Upotreba: \bosscreenshot{naziv_slike.png}{Naslov slike}{Šta treba prikazati}
+% Kada dodate slike u folder slike/, odkomentarišite \includegraphics liniju
+% i zakomentarišite okvir ispod.
+\newcommand{\bosscreenshot}[3]{%
+  \begin{figure}[H]
+    \centering
+    % --- KADA PRILOŽITE SLIKU, ODKOMENTARIŠITE SLJEDEĆU LINIJU: ---
+    % \includegraphics[width=0.95\textwidth]{slike/#1}
+    % --- I ZAKOMENTARIŠITE OKVIR ISPOD: ---
+    \fcolorbox{bosShotBorder}{bosShotBg}{%
+      \parbox{0.92\textwidth}{%
+        \vspace{1.6cm}
+        \centering
+        {\large\bfseries\textcolor{bosSlate}{[ MJESTO ZA SCREENSHOT ]}}\\[6pt]
+        {\small\texttt{\textcolor{bosAmberDark}{slike/\detokenize{#1}}}}\\[8pt]
+        \parbox{0.82\textwidth}{\centering\small\textcolor{bosMuted}{#3}}
+        \vspace{1.6cm}
+      }%
+    }
+    \caption{#2}
+    \label{fig:#1}
+  \end{figure}
+}
+
+% --- Korisna prečica za tabele ---
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+
+\begin{document}
+
+% ============================================================================
+% NASLOVNA STRANA
+% ============================================================================
+\begin{titlepage}
+  \centering
+  \vspace*{1.5cm}
+
+  {\color{bosAmberDark}\rule{0.9\textwidth}{2.5pt}}\\[0.5cm]
+  {\Huge\bfseries\textcolor{bosNavy}{BOS}}\\[0.2cm]
+  {\LARGE\bfseries\textcolor{bosSlate}{Bosanski objektni sistem}}\\[0.25cm]
+  {\large\textcolor{bosAmberDark}{\textbf{Verzija 0.2.0 — Kompletni programski jezik, C++17 kompajler,}}\\[0.1cm]
+  \textcolor{bosAmberDark}{\textbf{bajtkod virtuelna mašina, BOS Studio IDE i VS Code ekstenzija}}}\\[0.45cm]
+  {\color{bosAmberDark}\rule{0.9\textwidth}{2.5pt}}
+
+  \vspace{1.8cm}
+
+  {\Large\textbf{Tehnička i projektna dokumentacija}}
+
+  \vspace{0.8cm}
+  \parbox{0.82\textwidth}{\centering\normalsize\textcolor{bosMuted}{
+    Detaljan pregled dizajna jezika, gramatike, semantike, arhitekture C++17 kompajlera,
+    arbitrarne aritmetike (\texttt{BigInt}), binarnog \texttt{.bosb} v2 formata,
+    korisničkih modula, VM debuggera, standardne biblioteke, BOS Studio radnog okruženja,
+    VS Code ekstenzije i automatskog testiranja.
+  }}
+
+  \vspace{2.2cm}
+
+  \begin{tabular}{rl}
+    \textbf{Naziv sistema:}      & BOS (\textit{Bosanski objektni sistem}) \\
+    \textbf{Ekstenzije datoteka:} & \texttt{.bos} (izvorni kod), \texttt{.bosb} (binarni bajtkod v2) \\
+    \textbf{Verzija:}            & \texttt{0.2.0} (\texttt{FORMAT\_VERSION = 2}) \\
+    \textbf{Kompajler i VM:}     & C++17 (bez vanjskih zavisnosti) \\
+    \textbf{Web/Lokalni IDE:}    & React 19, Monaco Editor, Express, Vite, SSE \\
+    \textbf{VS Code ekstenzija:} & \texttt{bos-jezik} v0.2.0 \\
+    \textbf{Kodiranje:}          & UTF-8 (\texttt{č, ć, ž, š, đ}) \\
+    \textbf{Automatski testovi:} & 27 C++17 testova (\texttt{00.} -- \texttt{26.}) \\
+  \end{tabular}
+
+  \vfill
+
+  {\small\textcolor{bosMuted}{Datum generisanja dokumentacije: \today}}
+\end{titlepage}
+
+% ============================================================================
+% SADRŽAJ, LISTE SLIKA I TABELA
+% ============================================================================
+\tableofcontents
+\clearpage
+\listoffigures
+\listoftables
+\clearpage
+
+% ============================================================================
+% POGLAVLJE 1: UVOD
+% ============================================================================
+\chapter{Uvod i ciljevi projekta}
+
+\section{Motivacija i identitet jezika}
+\textbf{BOS} (\textit{Bosanski objektni sistem}) je programski jezik opće namjene sa
+originalnom sintaksom na bosanskom jeziku, statičkim sistemom tipova i kompajlerskom
+arhitekturom zasnovanom na međukodu (bajtkodu) i virtuelnoj mašini. Za razliku od
+jednostavnih interpreter-prototipova ili doslovnog prevođenja ključnih riječi iz
+postojećih jezika poput C++, Java ili Python, BOS je projektovan kao cjelovit,
+samostalan i proširiv ekosistem koji uključuje:
+
+\begin{itemize}[leftmargin=1.5em]
+  \item originalnu, čitljivu bosansku sintaksu sa punom UTF-8 podrškom (\texttt{č, ć, ž, š, đ}),
+  \item kompletan kompajler napisan u standardnom \textbf{C++17} bez vanjskih biblioteka,
+  \item bajtkod međujezik (IR) i samostalni binarni format \texttt{.bosb} (verzija~2),
+  \item vlastitu stek-zasnovanu virtuelnu mašinu (VM) sa ugrađenim \textbf{debuggerom},
+  \item standardnu biblioteku (\texttt{matematika}, \texttt{tekst}, \texttt{kolekcije}, \texttt{datoteke}),
+  \item podršku za korisničke \texttt{.bos} module sa deduplikacijom i detekcijom ciklusa,
+  \item aritmetiku proizvoljne preciznosti (\texttt{veliki\_cijeli} / \texttt{BigInt}) i proširenu decimalnu preciznost (\texttt{dugi\_decimalni} / \texttt{long double}),
+  \item \textbf{BOS Studio} — moderno web i lokalno razvojno okruženje sa Monaco editorom, interaktivnim terminalom i vizualnim debuggerom,
+  \item \textbf{VS Code ekstenziju} (\texttt{bos-jezik} v0.2.0) sa bojenjem sintakse, snippetima i dijagnostikom u realnom vremenu,
+  \item paket od \textbf{27 automatskih C++17 jediničnih i integracijskih testova}.
+\end{itemize}
+
+\section{Evolucija projekta: od verzije v0.1 do v0.2}
+Projekat je razvijan iterativno. U početnoj verziji (\texttt{v0.1}) postavljeni su
+temelji jezika, kompletan C++17 kompajlerski lanac, bajtkod format~v1, standardna
+biblioteka, CLI alat, inicijalni BOS Studio IDE i 21 automatski test. U verziji
+\textbf{v0.2.0} ekosistem je značajno proširen novim jezičkim mogućnostima,
+optimizacijama, sistemom modula, debuggerom i alatima za lokalni rad.
+
+\begin{table}[H]
+  \centering
+  \caption{Uporedni pregled ključnih funkcionalnosti između BOS v0.1 i BOS v0.2}
+  \label{tab:v01_v02}
+  \begin{tabularx}{\textwidth}{L{3.5cm} Y Y}
+    \toprule
+    \textbf{Oblast} & \textbf{BOS v0.1} & \textbf{BOS v0.2.0 (trenutno stanje)} \\
+    \midrule
+    Numerički tipovi &
+    \texttt{cijeli} (64-bit), \texttt{decimalni} (\texttt{double}) &
+    Dodati \texttt{veliki\_cijeli} (\texttt{BigInt}, baza $10^9$), \texttt{dugi\_decimalni} (\texttt{long double}), granice \texttt{MAX\_*}, \texttt{MIN\_*}, \texttt{EPSILON\_*} i eksplicitne konverzije \\
+    \addlinespace
+    Sintaksa blokova i funkcija &
+    Blokovi zatvoreni sa \texttt{kraj}; funkcije preko \texttt{funkcija} &
+    Opcionalni blokovi \texttt{\{ ... \}}, skraćeni sinonim \texttt{fn}, operatori \texttt{++} i \texttt{--}, sinonim \texttt{koristi se}, kratki matematički aliasi (\texttt{abs}, \texttt{sqrt}, \texttt{pow}, \texttt{min}, \texttt{max}) \\
+    \addlinespace
+    Optimizacija i IR &
+    Osnovni IR opkodovi bez savijanja konstanti &
+    \textit{Constant folding} u parseru + brzi opkodovi \texttt{CAST (27)}, \texttt{MATH\_SQRT (28)}, \texttt{MATH\_POW (29)}, \texttt{MATH\_ABS (36)} \\
+    \addlinespace
+    Moduli &
+    Samo 4 ugrađena modula standardne biblioteke &
+    Dodat \texttt{ModuleLoader} za uvoz vlastitih \texttt{.bos} modula, deduplikacija, detekcija kružnog uvoza (\texttt{M002}) i ugradnja u \texttt{.bosb} \\
+    \addlinespace
+    Bajtkod format &
+    \texttt{.bosb} format verzija 1 &
+    \texttt{.bosb} format verzija 2 (čuva \texttt{localNames}, \texttt{VelikiCijeli} i \texttt{DugiDecimalni} konstante); unazad kompatibilno čitanje v1 \\
+    \addlinespace
+    Izvršavanje i debug &
+    Batch izvršavanje preko stdin/stdout &
+    \texttt{DebugController} u VM-u (breakpointi, \texttt{StepOver}, \texttt{Continue}, \texttt{Stop}), SSE interaktivni terminal i Windows UTF-8 konzolni izlaz \\
+    \addlinespace
+    Alati i distribucija &
+    Web IDE i \texttt{Makefile} &
+    Preuzimanje \texttt{.bos}, \texttt{.bosb}, \texttt{bos-lokalni-ide.zip} i \texttt{.vsix}, skripte \texttt{build.bat/sh}, \texttt{pokreni-ide.bat/sh} i VS Code ekstenzija \\
+    \addlinespace
+    Testovi i primjeri &
+    21 automatski test, 5 primjera &
+    27 automatskih testova (\texttt{00.}--\texttt{26.}), 8 primjera uključujući \texttt{moduli\_primjer.bos} i \texttt{veliki\_sistem\_test.bos} (878 linija) \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\section{Struktura repozitorija}
+Kompletan izvorni kod projekta organizovan je u jasno razdvojene cjeline:
+
+\begin{lstlisting}[style=bashStyle, caption={Struktura repozitorija BOS v0.2.0}]
+compiler/
+  diagnostics/   # SourceLocation, Diagnostic, DiagnosticEngine
+  lexer/         # UTF-8 dekoder, tokeni, tabela bosanskih ključnih riječi, Lekser
+  types/         # Statički tipovi (primitivni, velike preciznosti, generički, OOP)
+  ast/           # Čvorovi AST-a i AstPrinter za pregled stabla
+  parser/        # Rekurzivni parser + constant folding optimizator
+  modules/       # ModuleLoader: razrješavanje .bos modula, dedup, ciklusi
+  semantic/      # Tabela simbola, provjera tipova, vidljivosti i nasljeđivanja
+  ir/            # IR opkodovi, Constant, BytecodeModule, IRGenerator, disasembler
+  runtime/       # BigInt, Value, StandardLibrary (matematika/tekst/kolekcije/datoteke)
+  backend/       # BytecodeFormat (.bosb v2) i bajtkod VM sa DebugController-om
+  cli/           # CLI alat (bos pokreni|prevedi|provjeri|verzija|pomoc) + Win UTF-8
+examples/        # 8 primjera .bos programa (od dobrodosli.bos do veliki_sistem_test.bos)
+tests/           # C++17 automatski test paket (test_runner.cpp, 27 testova)
+docs/            # SPECIFICATION.md, ARCHITECTURE.md i ova LaTeX dokumentacija
+src/             # React 19 + Monaco BOS Studio frontend
+server.ts        # Express + Vite backend, REST i SSE sesije, ZIP/VSIX pakovanje
+vscode-extension/# VS Code ekstenzija bos-jezik v0.2.0 (gramatika, snippeti, TS kod)
+build.bat / .sh  # Skripte za gradnju kompajlera (Windows / Linux / macOS)
+pokreni-ide.bat / .sh  # Automatska gradnja i pokretanje lokalnog BOS Studija
+Makefile         # Build sistem za GCC/Clang na Unix platformama
+\end{lstlisting}
+
+% ============================================================================
+% POGLAVLJE 2: PREGLED PROGRAMSKOG JEZIKA BOS v0.2
+% ============================================================================
+\chapter{Specifikacija i sintaksa jezika BOS v0.2}
+
+\section{Leksička struktura i UTF-8 podrška}
+Izvorne BOS datoteke koriste ekstenziju \texttt{.bos} i kodiraju se u \textbf{UTF-8}.
+Lekser dekodira višebajtne UTF-8 kodne tačke, što omogućava da bosanska dijakritička
+slova (\texttt{č, ć, ž, š, đ, Č, Ć, Ž, Š, Đ}) budu ravnopravan dio identifikatora,
+znakova i tekstualnih literala.
+
+Radi praktičnosti na različitim tastaturama, određene ključne riječi imaju podržane
+ASCII oblike (npr. \texttt{inace} $\leftrightarrow$ \texttt{inače},
+\texttt{logicki} $\leftrightarrow$ \texttt{logički},
+\texttt{tacno} $\leftrightarrow$ \texttt{tačno},
+\texttt{netacno} $\leftrightarrow$ \texttt{netačno},
+\texttt{vraca} $\leftrightarrow$ \texttt{vraća},
+\texttt{ispisi} $\leftrightarrow$ \texttt{ispiši},
+\texttt{ucitaj} $\leftrightarrow$ \texttt{učitaj},
+\texttt{nasljeduje} $\leftrightarrow$ \texttt{nasljeđuje},
+\texttt{pokusaj} $\leftrightarrow$ \texttt{pokušaj},
+\texttt{rjecnik} $\leftrightarrow$ \texttt{rječnik}).
+
+Komentari su podržani u dva oblika: jednolinijski (\texttt{// ...}) i višelinijski
+(\texttt{/* ... */}). Escape sekvence u stringovima i znakovima uključuju
+\texttt{\textbackslash n}, \texttt{\textbackslash t}, \texttt{\textbackslash r},
+\texttt{\textbackslash\textbackslash}, \texttt{\textbackslash"} i \texttt{\textbackslash'}.
+
+\section{Ključne riječi jezika}
+\begin{table}[H]
+  \centering
+  \caption{Kategorije ključnih riječi i sinonima u BOS v0.2}
+  \label{tab:keywords}
+  \begin{tabularx}{\textwidth}{L{3.8cm} Y}
+    \toprule
+    \textbf{Kategorija} & \textbf{Ključne riječi (i sinonimi)} \\
+    \midrule
+    Deklaracije & \texttt{neka}, \texttt{stalno}, \texttt{kao}, \texttt{funkcija} (\texttt{fn}), \texttt{vraća} (\texttt{vraca}), \texttt{vrati} \\
+    Grananje & \texttt{ako}, \texttt{onda}, \texttt{inače} (\texttt{inace}), \texttt{kraj} \\
+    Petlje & \texttt{ponavljaj}, \texttt{od}, \texttt{do}, \texttt{za}, \texttt{svaki}, \texttt{u}, \texttt{dok}, \texttt{radi}, \texttt{prekini}, \texttt{nastavi} \\
+    Ulaz / Izlaz & \texttt{ispisi} (\texttt{ispiši}), \texttt{ucitaj} (\texttt{učitaj}) \\
+    Logički operatori & \texttt{i}, \texttt{ili}, \texttt{ne} \\
+    Literali & \texttt{tačno} (\texttt{tacno}), \texttt{netačno} (\texttt{netacno}), \texttt{prazno} \\
+    OOP i strukture & \texttt{zapis}, \texttt{klasa}, \texttt{javno}, \texttt{privatno}, \texttt{nasljeduje} (\texttt{nasljeđuje}), \texttt{konstruktor}, \texttt{ovaj} \\
+    Obrada grešaka & \texttt{pokusaj} (\texttt{pokušaj}), \texttt{uhvati}, \texttt{baci} \\
+    Moduli & \texttt{koristi} (\texttt{koristi se}) \\
+    Tipovi podataka & \texttt{cijeli}, \texttt{veliki\_cijeli}, \texttt{decimalni}, \texttt{dugi\_decimalni}, \texttt{tekst}, \texttt{znak}, \texttt{logički}, \texttt{prazno}, \texttt{niz}, \texttt{lista}, \texttt{rjecnik}, \texttt{Greska}, \texttt{Datoteka} \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\section{Sistem tipova, velika preciznost i granice}
+BOS je statički tipiziran jezik sa lokalnom inferencijom tipova (kada je tip izostavljen
+u deklaraciji \texttt{neka x = izraz}, kompajler ga automatski zaključuje iz početnog izraza).
+Tabela~\ref{tab:types} prikazuje sve osnovne i napredne tipove u BOS v0.2.
+
+\begin{table}[H]
+  \centering
+  \caption{Tipovi podataka u jeziku BOS v0.2}
+  \label{tab:types}
+  \begin{tabularx}{\textwidth}{L{3.2cm} L{3.6cm} Y}
+    \toprule
+    \textbf{BOS tip} & \textbf{Interna reprezentacija} & \textbf{Opis i napomena} \\
+    \midrule
+    \texttt{cijeli} & \texttt{int64\_t} & 64-bitni označeni cijeli broj \\
+    \texttt{veliki\_cijeli} & \texttt{BigInt} (baza $10^9$) & Cijeli broj proizvoljne preciznosti; literali koji pređu 64-bitni opseg automatski se promovišu u \texttt{veliki\_cijeli} \\
+    \texttt{decimalni} & \texttt{double} & IEEE-754 broj sa pokretnom tačkom dvostruke preciznosti \\
+    \texttt{dugi\_decimalni} & \texttt{long double} & Proširena decimalna preciznost (sufiks \texttt{L}/\texttt{l} na literalu ili \texttt{dugi\_decimalni(x)}) \\
+    \texttt{tekst} & \texttt{std::string} (UTF-8) & Niz UTF-8 znakova; \texttt{duzina} broji stvarne Unicode znakove \\
+    \texttt{znak} & \texttt{char32\_t} & Jedna UTF-8 kodna tačka (uključujući \texttt{č, ć, ž, š, đ}) \\
+    \texttt{logički} & \texttt{bool} & Vrijednosti \texttt{tačno} i \texttt{netačno} \\
+    \texttt{prazno} & \textit{void} & Označava odsustvo povratne vrijednosti \\
+    \texttt{niz<T>} & \texttt{ListObject} & Indeksirana kolekcija elemenata tipa \texttt{T} \\
+    \texttt{lista<T>} & \texttt{ListObject} & Dinamička lista sa metodama \texttt{dodaj}, \texttt{ukloni}, \texttt{velicina} \\
+    \texttt{rjecnik<K, V>} & \texttt{DictObject} & Asocijativni niz ključ--vrijednost (čuva redoslijed umetanja) \\
+    \texttt{Greska} & \texttt{ObjectInstance} & Objekat greške u \texttt{pokusaj/uhvati} blokovima \\
+    \texttt{Datoteka} & \texttt{FileObject} & Ručka za sigurnosno ograničen rad sa datotekama \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\subsection{Ugrađene konstante numeričkih granica}
+Dostupne su globalno i preko modula \texttt{matematika}:
+\begin{itemize}[leftmargin=1.5em]
+  \item \texttt{MAX\_CIJELI}, \texttt{MIN\_CIJELI} — granice 64-bitnog tipa \texttt{int64\_t},
+  \item \texttt{MAX\_DECIMALNI}, \texttt{MIN\_DECIMALNI}, \texttt{EPSILON\_DECIMALNI} — granice i mašinski epsilon za \texttt{double},
+  \item \texttt{MAX\_DUGI\_DECIMALNI}, \texttt{EPSILON\_DUGI\_DECIMALNI} — granice i epsilon za \texttt{long double}.
+\end{itemize}
+
+\subsection{Eksplicitne konverzije tipova}
+U BOS v0.2 uvedene su ugrađene funkcije konverzije koje se na IR nivou kompajliraju u
+specijalizovanu instrukciju \texttt{CAST}:
+\texttt{cijeli(x)}, \texttt{veliki\_cijeli(x)}, \texttt{decimalni(x)},
+\texttt{dugi\_decimalni(x)} i \texttt{tekst(x)}.
+Primjerice, pretvorba velikog teksta u \texttt{BigInt} omogućava kriptografske i
+kombinatorne proračune bez prekoračenja opsega:
+
+\begin{lstlisting}[caption={Tipovi velike preciznosti i eksplicitne konverzije}]
+neka a kao veliki_cijeli = 123456789012345678901234567890
+neka b = veliki_cijeli("987654321098765432109876543210")
+ispisi "Zbir: " + (a + b)
+
+neka pi kao dugi_decimalni = 3.14159265358979323846L
+ispisi "Granica int64: " + tekst(MAX_CIJELI)
+\end{lstlisting}
+
+\section{Operatori i fleksibilna blokovska sintaksa}
+BOS podržava aritmetičke (\texttt{+}, \texttt{-}, \texttt{*}, \texttt{/}, \texttt{\%}),
+komparativne (\texttt{==}, \texttt{!=}, \texttt{<}, \texttt{<=}, \texttt{>}, \texttt{>=}),
+složene dodjele (\texttt{+=}, \texttt{-=}, \texttt{*=}, \texttt{/=}), logičke operatore
+sa kratkim spojem (\texttt{i}, \texttt{ili}, \texttt{ne}), te od verzije v0.2 prefiksne
+i postfiksne operatore inkrementa i dekrementa (\texttt{++} i \texttt{--}) nad
+promjenljivama, poljima objekata i elementima kolekcija.
+
+U verziji v0.2 svi blokovi (\texttt{ako}, \texttt{dok}, \texttt{ponavljaj},
+\texttt{za svaki}, \texttt{funkcija}/\texttt{fn}, \texttt{zapis}, \texttt{klasa},
+\texttt{pokusaj}/\texttt{uhvati}) mogu se ravnopravno pisati i sa ključnom riječi
+\texttt{kraj} i sa vitičastim zagradama \texttt{\{ ... \}}. Pri upotrebi vitičastih
+zagrada, ključne riječi \texttt{onda} i \texttt{radi} su opcionalne.
+
+\begin{lstlisting}[caption={Poređenje tradicionalne BOS sintakse i sintakse v0.2}]
+// Tradicionalni stil sa 'kraj'
+funkcija pozdrav(ime kao tekst) vraća prazno
+    ispisi "Zdravo, " + ime + "!"
+kraj
+
+// Koncizniji v0.2 stil sa 'fn' i vitičastim zagradama
+fn saberi(a kao cijeli, b kao cijeli) vraća cijeli {
+    vrati a + b
+}
+
+neka brojac = 0
+dok brojac < 3 {
+    ispisi brojac++
+}
+\end{lstlisting}
+
+\section{Kontrola toka, funkcije i rekurzija}
+\begin{itemize}[leftmargin=1.5em]
+  \item \textbf{Uslovi}: \texttt{ako ... onda ... inače ako ... onda ... inače ... kraj} (ili sa \texttt{\{ ... \}}).
+  \item \textbf{Petlje}: \texttt{ponavljaj i od a do b}, \texttt{za svaki x u kolekcija}, \texttt{dok uslov radi}. Kontrola toka vrši se naredbama \texttt{prekini} i \texttt{nastavi}.
+  \item \textbf{Funkcije}: podržavaju parametre sa eksplicitnim tipovima, povratni tip (\texttt{vraća T}; izostavljanjem u \texttt{fn} podrazumijeva se \texttt{prazno}), lokalni leksički opseg i rekurziju (do sigurnosnog limita dubine poziva od 512).
+\end{itemize}
+
+\section{Strukture, klase, enkapsulacija i nasljeđivanje}
+BOS podržava oba stila strukturisanja podataka:
+\begin{itemize}[leftmargin=1.5em]
+  \item \textbf{Strukture (\texttt{zapis})}: agregatni tipovi sa imenovanim poljima i automatskim konstruktorom (npr. \texttt{Student("Ajdin", 23, 9.2)}).
+  \item \textbf{Klase (\texttt{klasa})}: objekti sa odjeljcima vidljivosti \texttt{javno:} i \texttt{privatno:}, vlastitim \texttt{konstruktor(...)} metodom, referencom na trenutnu instancu preko \texttt{ovaj.polje} i nasljeđivanjem preko \texttt{nasljeduje BaznaKlasa}.
+\end{itemize}
+
+\begin{lstlisting}[caption={Klasa sa enkapsulacijom i nasljeđivanjem u BOS v0.2}]
+klasa Vozilo {
+    javno:
+        marka kao tekst
+        fn predstavi() vraća prazno {
+            ispisi "Vozilo: " + ovaj.marka
+        }
+}
+
+klasa Automobil nasljeduje Vozilo {
+    privatno:
+        brzina kao cijeli
+    javno:
+        konstruktor(m kao tekst, b kao cijeli) {
+            ovaj.marka = m
+            ovaj.brzina = b
+        }
+        fn predstavi() vraća prazno {
+            ispisi "Automobil " + ovaj.marka + " (" + ovaj.brzina + " km/h)"
+        }
+}
+\end{lstlisting}
+
+\section{Obrada grešaka}
+Izuzeci i greške u vremenu izvršavanja (npr. dijeljenje sa nulom, indeks izvan opsega,
+nedostupna datoteka, korisnički \texttt{baci "poruka"}) hvataju se blokom
+\texttt{pokusaj ... uhvati g ... kraj} (ili \texttt{\{ ... \}}). Varijabla \texttt{g}
+dobija instancu tipa \texttt{Greska} sa poljima \texttt{g.poruka} i \texttt{g.kod}.
+
+% ============================================================================
+% POGLAVLJE 3: ARHITEKTURA KOMPAJLERA I TOK PREVOĐENJA
+% ============================================================================
+\chapter{Arhitektura C++17 kompajlera i virtuelne mašine}
+
+\section{Dijagram toka prevođenja}
+Cijeli kompajler smješten je u direktorijumu \texttt{compiler/} i podijeljen u
+jedanaest modularnih podsistema. Slika~\ref{fig:pipeline} prikazuje kompletan tok od
+UTF-8 izvornog koda do izvršavanja na stek-zasnovanoj bajtkod virtuelnoj mašini.
+
+\begin{figure}[H]
+  \centering
+  \begin{tikzpicture}[
+    node distance=0.55cm and 0.8cm,
+    box/.style={
+      rectangle, rounded corners=4pt, draw=bosNavy, line width=0.8pt,
+      fill=bosCodeBg, text width=3.5cm, align=center,
+      minimum height=1.0cm, font=\footnotesize\bfseries\color{bosNavy}
+    },
+    accent/.style={
+      rectangle, rounded corners=4pt, draw=bosAmberDark, line width=1pt,
+      fill=bosAmberBg, text width=3.5cm, align=center,
+      minimum height=1.0cm, font=\footnotesize\bfseries\color{bosNavy}
+    },
+    sub/.style={font=\scriptsize\normalfont\color{bosMuted}},
+    arr/.style={-{Stealth[length=2.4mm]}, thick, color=bosSlate}
+  ]
+    \node[accent] (src) {\texttt{.bos} izvorni kod\\{\scriptsize\normalfont\color{bosMuted}UTF-8 (\texttt{č, ć, ž, š, đ})}};
+    \node[box, right=of src] (lex) {1. Lekser\\{\scriptsize\normalfont\color{bosMuted}\texttt{compiler/lexer}}};
+    \node[box, right=of lex] (parse) {2. Parser + Folding\\{\scriptsize\normalfont\color{bosMuted}\texttt{compiler/parser}}};
+
+    \node[box, below=0.85cm of parse] (mod) {3. ModuleLoader\\{\scriptsize\normalfont\color{bosMuted}\texttt{compiler/modules}}};
+    \node[box, left=of mod] (sem) {4. Semantička analiza\\{\scriptsize\normalfont\color{bosMuted}\texttt{compiler/semantic}}};
+    \node[box, left=of sem] (ir) {5. IR Generator\\{\scriptsize\normalfont\color{bosMuted}\texttt{compiler/ir}}};
+
+    \node[accent, below=0.9cm of ir] (bosb) {\texttt{.bosb} (v2) fajl\\{\scriptsize\normalfont\color{bosMuted}\texttt{bytecode\_format}}};
+    \node[accent, below=0.9cm of sem] (vm) {BOS Bajtkod VM\\{\scriptsize\normalfont\color{bosMuted}\texttt{DebugController}}};
+    \node[box, below=0.9cm of mod] (std) {Standardna biblioteka\\{\scriptsize\normalfont\color{bosMuted}\texttt{BigInt + Stdlib}}};
+
+    \draw[arr] (src) -- (lex);
+    \draw[arr] (lex) -- (parse);
+    \draw[arr] (parse) -- node[right, font=\scriptsize\color{bosMuted}]{AST} (mod);
+    \draw[arr] (mod) -- (sem);
+    \draw[arr] (sem) -- (ir);
+    \draw[arr] (ir) -- node[left, font=\scriptsize\color{bosMuted}]{\texttt{prevedi}} (bosb);
+    \draw[arr] (ir) -- node[right, font=\scriptsize\color{bosMuted}]{\texttt{pokreni}} (vm);
+    \draw[arr] (bosb) -- (vm);
+    \draw[arr] (std) -- (vm);
+  \end{tikzpicture}
+  \caption{Arhitektura i tok prevođenja u BOS v0.2.0 kompajleru}
+  \label{fig:pipeline}
+\end{figure}
+
+\section{Opis svih modula u \texttt{compiler/}}
+\begin{enumerate}[leftmargin=1.5em]
+  \item \textbf{\texttt{diagnostics/}} — Strukture \texttt{SourceLocation}, \texttt{Diagnostic} i \texttt{DiagnosticEngine} za bilježenje leksičkih, sintaksnih, modularnih, semantičkih i runtime grešaka na bosanskom jeziku sa tačnim imenom datoteke, linijom, kolonom i kodom greške.
+  \item \textbf{\texttt{lexer/}} — Ručno pisani UTF-8 dekoder i lekser koji prepoznaje sve ključne riječi (uključujući UTF-8 i ASCII sinonime), operatore (\texttt{++}, \texttt{--}, \texttt{+=} itd.), komentare i numeričke literale (uključujući \texttt{veliki\_cijeli} i \texttt{dugi\_decimalni} sufiks \texttt{L}).
+  \item \textbf{\texttt{types/}} — Hijerarhija statičkih tipova: primitivni, velike preciznosti, generičke kolekcije (\texttt{niz<T>}, \texttt{lista<T>}, \texttt{rjecnik<K,V>}), korisnički zapisi, klase i potpisi funkcija.
+  \item \textbf{\texttt{ast/}} — Definicije čvorova apstraktnog sintaksnog stabla (izrazi, naredbe, deklaracije funkcija, zapisa, klasa i uvoza) te \texttt{AstPrinter} za čitljivi ispis stabla pomoću zastavice \texttt{--ast}.
+  \item \textbf{\texttt{parser/}} — Rekurzivni parser sa potpunom hijerarhijom prioriteta operatora. Pored parsiranja, izvršava i \textbf{\textit{constant folding} optimizaciju} tokom izgradnje AST-a (izračunava konstantne aritmetičke, logičke i relacione izraze, kao i konstantne pozive \texttt{pow}, \texttt{sqrt}, \texttt{stepen}, \texttt{korijen}, \texttt{abs}, \texttt{min}, \texttt{max}).
+  \item \textbf{\texttt{modules/}} — Klasa \texttt{ModuleLoader} razrješava korisničke \texttt{.bos} module navedene naredbom \texttt{koristi}, uklanja duple uvoze, detektuje kružne zavisnosti (\texttt{M002}) i čuva originalne putanje datoteka i brojeve linija radi precizne dijagnostike.
+  \item \textbf{\texttt{semantic/}} — Leksička tabela simbola (\texttt{SymbolTable}) i statički analizator (\texttt{SemanticAnalyzer}) koji provjeravaju deklaracije, inferenciju tipova, kompatibilnost dodjela, prava pristupa (\texttt{javno}/\texttt{privatno}), nasljeđivanje, validnost \texttt{prekini}/\texttt{nastavi}/\texttt{vrati} i potpise funkcija.
+  \item \textbf{\texttt{ir/}} — Definicija BOS IR instrukcija (\texttt{OpCode}), konstantnog bazena (\texttt{Constant}, 8 vrsta uključujući \texttt{VelikiCijeli} i \texttt{DugiDecimalni}), struktura \texttt{FunctionIR} (sa \texttt{localNames} za debugger), \texttt{StructIR}, \texttt{ClassIR}, \texttt{BytecodeModule}, generator \texttt{IRGenerator} i disasembler (\texttt{--ir}).
+  \item \textbf{\texttt{runtime/}} — Implementacija klase \texttt{BigInt} (arbitrarna cijelobrojna aritmetika u bazi $10^9$ sa little-endian nizom \texttt{uint32\_t} blokova), dinamičke runtime vrijednosti \texttt{Value} i standardne biblioteke \texttt{StandardLibrary} sa sandbox zaštitom za datoteke.
+  \item \textbf{\texttt{backend/}} — Serijalizator/deserijalizator binarnog bajtkoda \texttt{BytecodeFormat} (\texttt{.bosb} v2) i stek-zasnovana virtuelna mašina \texttt{VirtualMachine} sa podrškom za \texttt{DebugController}, limite izvršavanja i interaktivni unos.
+  \item \textbf{\texttt{cli/}} — Komandna linija (\texttt{main.cpp}) koja implementira komande \texttt{pokreni}, \texttt{prevedi}, \texttt{provjeri}, \texttt{verzija} i \texttt{pomoc}, JSON izlaz za IDE/VS Code, te Windows UTF-8 konzolnu podršku (\texttt{WinConsoleUtf8Buf}).
+\end{enumerate}
+
+\section{Instrukcijski skup BOS IR bajtkoda}
+Svaka IR instrukcija sastoji se od koda operacije (\texttt{OpCode}, 1 bajt), dva
+32-bitna operanda (\texttt{a}, \texttt{b}) i originalnog broja linije izvornog koda
+(\texttt{line}, koji služi i za dijagnostiku i za debugger).
+
+\begin{table}[H]
+  \centering
+  \caption{Kompletna tabela IR opkodova BOS v0.2.0 (\texttt{compiler/ir/ir.hpp})}
+  \label{tab:opcodes}
+  \begin{tabularx}{\textwidth}{L{3.5cm} L{1.2cm} Y}
+    \toprule
+    \textbf{OpCode} & \textbf{Kod} & \textbf{Opis operacije} \\
+    \midrule
+    \texttt{PUSH\_CONST}      & 1  & Stavlja konstantu indeksa \texttt{a} na stek \\
+    \texttt{PUSH\_PRAZNO}     & 2  & Stavlja vrijednost \texttt{prazno} na stek \\
+    \texttt{POP} / \texttt{DUP} & 3 / 4 & Uklanja ili duplicira vrh steka \\
+    \texttt{LOAD\_LOCAL} / \texttt{STORE\_LOCAL} & 10 / 11 & Čita ili upisuje lokalnu promjenljivu u slot \texttt{a} \\
+    \texttt{LOAD\_GLOBAL} / \texttt{STORE\_GLOBAL} & 12 / 13 & Čita ili upisuje globalnu promjenljivu u slot \texttt{a} \\
+    \texttt{LOAD\_SELF}       & 14 & Stavlja referencu trenutnog objekta (\texttt{ovaj}) na stek \\
+    \texttt{ADD}, \texttt{SUB}, \texttt{MUL}, \texttt{DIV}, \texttt{MOD} & 20--24 & Aritmetičke operacije (uključujući konkatenaciju teksta i \texttt{BigInt}) \\
+    \texttt{NEG} / \texttt{NOT} & 25 / 26 & Unarna negacija i logičko \texttt{ne} \\
+    \texttt{CAST}             & 27 & \textbf{Novo v0.2:} konverzija u tip \texttt{a} (1=\texttt{cijeli}, 2=\texttt{decimalni}, 3=\texttt{veliki\_cijeli}, 4=\texttt{dugi\_decimalni}, 5=\texttt{tekst}) \\
+    \texttt{MATH\_SQRT}       & 28 & \textbf{Novo v0.2:} brzo računanje kvadratnog korijena na vrhu steka \\
+    \texttt{MATH\_POW}        & 29 & \textbf{Novo v0.2:} brzo stepenovanje \texttt{pow(a, b)} \\
+    \texttt{EQ}--\texttt{GTE} & 30--35 & Poređenja (\texttt{==}, \texttt{!=}, \texttt{<}, \texttt{<=}, \texttt{>}, \texttt{>=}) \\
+    \texttt{MATH\_ABS}        & 36 & \textbf{Novo v0.2:} brza apsolutna vrijednost \\
+    \texttt{JUMP} / \texttt{JUMP\_IF\_FALSE} / \texttt{JUMP\_IF\_TRUE} & 40--42 & Bezuslovni i uslovni skokovi na adresu \texttt{a} \\
+    \texttt{CALL\_FUNC}       & 50 & Poziv korisničke funkcije \texttt{a} sa \texttt{b} argumenata \\
+    \texttt{CALL\_METHOD}     & 51 & Dinamički poziv metode klase (podržava nasljeđivanje i preglasavanje) \\
+    \texttt{CALL\_MODULE}     & 52 & Poziv funkcije iz ugrađenog modula standardne biblioteke \\
+    \texttt{CALL\_BUILTIN}    & 53 & Poziv ugrađene metode nad listom, nizom, rječnikom ili tekstom \\
+    \texttt{RETURN}           & 54 & Povratak iz funkcije ili metode \\
+    \texttt{NEW\_STRUCT} / \texttt{NEW\_CLASS} & 60 / 61 & Instanciranje zapisa ili klase (sa pozivom konstruktora) \\
+    \texttt{GET\_FIELD} / \texttt{SET\_FIELD} & 62 / 63 & Čitanje ili upis polja objekta ili zapisa \\
+    \texttt{BUILD\_NIZ}, \texttt{BUILD\_LISTA}, \texttt{BUILD\_RJECNIK} & 70--72 & Konstrukcija literala kolekcija \\
+    \texttt{GET\_INDEX} / \texttt{SET\_INDEX} & 73 / 74 & Indeksirani pristup i izmjena elementa \\
+    \texttt{ITER\_LEN} / \texttt{ITER\_GET} & 75 / 76 & Podrška za \texttt{za svaki} petlju \\
+    \texttt{PRINT} / \texttt{INPUT} & 80 / 81 & Ispis (\texttt{ispisi}) i tipizirani unos (\texttt{ucitaj}) \\
+    \texttt{IMPORT\_MODULE} / \texttt{GET\_MODULE\_CONST} & 82 / 83 & Uvoz modula i čitanje konstanti modula \\
+    \texttt{PUSH\_TRY} / \texttt{POP\_TRY} / \texttt{THROW} & 90--92 & Mehanizam izuzetaka (\texttt{pokusaj}/\texttt{uhvati}/\texttt{baci}) \\
+    \texttt{HALT}             & 99 & Završetak izvršavanja programa \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\section{Binarni format bajtkoda \texttt{.bosb} (verzija 2)}
+Komanda \texttt{bos prevedi} serijalizuje kompletan prevedeni \texttt{BytecodeModule}
+(uključujući sve uvezene korisničke \texttt{.bos} module) u kompaktnu binarnu
+\texttt{.bosb} datoteku koja se može izvršavati samostalno bez izvornog koda.
+
+\begin{table}[H]
+  \centering
+  \caption{Binarni raspored \texttt{.bosb} datoteke (verzija 2)}
+  \label{tab:bosb}
+  \begin{tabularx}{\textwidth}{L{3.6cm} L{2.4cm} Y}
+    \toprule
+    \textbf{Sekcija} & \textbf{Tip podatka} & \textbf{Sadržaj} \\
+    \midrule
+    Magični potpis & \texttt{uint32\_t} & \texttt{0x42534F42} (ASCII \texttt{"BOSB"}) \\
+    Verzija formata & \texttt{uint16\_t} & \texttt{2} (čitač je unazad kompatibilan i sa verzijom \texttt{1}) \\
+    Naziv modula & dužina + UTF-8 & Naziv ulazne datoteke \\
+    Globalne promjenljive & broj + niz stringova & Imena svih globalnih slotova \\
+    Zapisi (\texttt{structs}) & niz \texttt{StructIR} & Nazivi zapisa, polja i \texttt{typeTag} oznake \\
+    Klase (\texttt{classes}) & niz \texttt{ClassIR} & Naziv, bazna klasa, konstruktor, polja i mapa metoda \\
+    Funkcije (\texttt{functions}) & niz \texttt{FunctionIR} & Zaglavlje (\texttt{name}, \texttt{ownerClass}, \texttt{paramCount}, \texttt{localCount}, \texttt{isConstructor}), \textbf{\texttt{localNames} (novo u v2)}, tabela konstanti (8 vrsta) i niz IR instrukcija (\texttt{op}, \texttt{a}, \texttt{b}, \texttt{line}) \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\section{Implementacija \texttt{BigInt} i VM Debuggera}
+\subsection{Aritmetika proizvoljne preciznosti (\texttt{BigInt})}
+Klasa \texttt{bos::BigInt} (\texttt{compiler/runtime/bigint.\{hpp,cpp\}}) ne koristi
+vanjske biblioteke poput GMP-a. Cijeli brojevi čuvaju se u normalizovanom
+\textit{little-endian} vektoru 32-bitnih cifara (\texttt{limbs\_}) u bazi
+$\text{BASE} = 10^9$, uz zaseban znak \texttt{negative\_}. Ovakva reprezentacija
+omogućava:
+\begin{itemize}[leftmargin=1.5em]
+  \item tačno predstavljanje proizvoljno velikih brojeva (npr. $100!$ ili 40-cifreni prosti brojevi),
+  \item brzu konverziju u i iz decimalnih stringova bez gubitka preciznosti,
+  \item pune operatore \texttt{+}, \texttt{-}, \texttt{*}, \texttt{/}, \texttt{\%}, poređenja, \texttt{abs()} i sigurnu provjeru \texttt{fitsInInt64}.
+\end{itemize}
+
+\subsection{Bajtkod VM Debugger (\texttt{DebugController})}
+Virtuelna mašina sadrži interfejs \texttt{DebugController} i strukturu
+\texttt{VMOptions} (\texttt{initialBreakpoints}, \texttt{stopOnEntry},
+\texttt{debugger}, \texttt{inputWaitNotify}). Kada VM naiđe na liniju označenu
+breakpointom ili se nalazi u režimu koraka (\texttt{StepOver}), kreira se snimak
+stanja \texttt{DebugSnapshot} sa:
+\begin{itemize}[leftmargin=1.5em]
+  \item trenutnim brojem linije i imenom funkcije,
+  \item kompletnim pozivnim stekom (\texttt{DebugFrameInfo}: ime funkcije i linija),
+  \item svim lokalnim promjenljivama (\texttt{localNames} sa tipom i vrijednošću),
+  \item svim globalnim promjenljivama u trenutnom trenutku izvršavanja.
+\end{itemize}
+Podržane akcije debuggera su \texttt{Continue}, \texttt{StepOver} i \texttt{Stop},
+a mogu se dinamički dodavati ili uklanjati breakpointi i tokom aktivne sesije.
+
+% ============================================================================
+% POGLAVLJE 4: STANDARDNA BIBLIOTEKA I KORISNIČKI MODULI
+% ============================================================================
+\chapter{Standardna biblioteka i sistem modula}
+
+\section{Ugrađeni moduli standardne biblioteke}
+BOS v0.2 dolazi sa četiri ugrađena modula implementirana u
+\texttt{compiler/runtime/stdlib.cpp}.
+
+\begin{table}[H]
+  \centering
+  \caption{Moduli, funkcije i konstante standardne biblioteke BOS v0.2.0}
+  \label{tab:stdlib}
+  \begin{tabularx}{\textwidth}{L{2.5cm} Y}
+    \toprule
+    \textbf{Modul} & \textbf{Dostupne funkcije i konstante} \\
+    \midrule
+    \texttt{matematika} &
+    Konstante: \texttt{PI}, \texttt{E}, \texttt{MAX\_CIJELI}, \texttt{MIN\_CIJELI}, \texttt{MAX\_DECIMALNI}, \texttt{MIN\_DECIMALNI}, \texttt{EPSILON\_DECIMALNI}, \texttt{MAX\_DUGI\_DECIMALNI}, \texttt{EPSILON\_DUGI\_DECIMALNI}.\newline
+    Funkcije (i kratki aliasi): \texttt{apsolutno}/\texttt{abs}, \texttt{korijen}/\texttt{sqrt}, \texttt{stepen}/\texttt{pow}, \texttt{minimum}/\texttt{min}, \texttt{maksimum}/\texttt{max}. Podržavaju \texttt{cijeli}, \texttt{decimalni}, \texttt{veliki\_cijeli} i \texttt{dugi\_decimalni}. \\
+    \addlinespace
+    \texttt{tekst} &
+    Funkcije: \texttt{duzina(t)} (broj UTF-8 karaktera), \texttt{veliko(t)} i \texttt{malo(t)} (sa podrškom za \texttt{čćžšđ} $\leftrightarrow$ \texttt{ČĆŽŠĐ}), \texttt{sadrzi(t, podtekst)}. \\
+    \addlinespace
+    \texttt{kolekcije} &
+    Funkcije: \texttt{lista(...)}, \texttt{niz(...)}, \texttt{dodaj(k, el)}, \texttt{ukloni(k, idx)}, \texttt{velicina(k)}. \\
+    \addlinespace
+    \texttt{datoteke} &
+    Funkcije: \texttt{otvori(putanja, mod)}, \texttt{procitaj(d)}, \texttt{zapisi(d, tekst)}, \texttt{zatvori(d)}. Modovi: \texttt{"r"}/\texttt{"citanje"}, \texttt{"w"}/\texttt{"pisanje"}, \texttt{"a"}/\texttt{"dodavanje"}, \texttt{"rw"}/\texttt{"r+"}/\texttt{"w+"}. \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+Pored poziva preko modula, osnovne operacije dostupne su i kao metode nad vrijednostima:
+\begin{itemize}[leftmargin=1.5em]
+  \item liste i nizovi: \texttt{.dodaj(el)}, \texttt{.ukloni(idx)}, \texttt{.velicina()},
+  \item rječnici: \texttt{.velicina()}, \texttt{.sadrzi(kljuc)}, \texttt{.ukloni(kljuc)},
+  \item tekst: \texttt{.duzina()}, \texttt{.veliko()}, \texttt{.malo()}, \texttt{.sadrzi(pod)}.
+\end{itemize}
+
+\section{Korisnički \texttt{.bos} moduli (\texttt{ModuleLoader})}
+U verziji v0.2 uvedena je potpuna podrška za organizovanje većih projekata u više
+\texttt{.bos} datoteka. Naredba \texttt{koristi pomocne\_funkcije} (ili
+\texttt{koristi se pomocne\_funkcije}) prvo provjerava da li se radi o ugrađenom modulu;
+ako nije, \texttt{ModuleLoader} traži \texttt{pomocne\_funkcije.bos} relativno u odnosu
+na ulaznu datoteku, kao i u direktorijumima navedenim preko \texttt{--module-dir}.
+
+Ključne osobine mehanizma:
+\begin{itemize}[leftmargin=1.5em]
+  \item \textbf{Deduplikacija}: ako više modula uveze isti pomoćni fajl, njegova deklaracija se uključuje samo jednom.
+  \item \textbf{Detekcija kružnog uvoza}: ciklus poput $A \rightarrow B \rightarrow A$ odmah se prijavljuje greškom \texttt{M002}.
+  \item \textbf{Nepronađen modul}: prijavljuje se greškom \texttt{M001}.
+  \item \textbf{Samostalno prevođenje}: prilikom prevođenja u \texttt{.bosb}, sav kod uvezenih modula ugrađuje se u jedinstveni bajtkod fajl koji se izvršava bez izvornih \texttt{.bos} datoteka.
+\end{itemize}
+
+% ============================================================================
+% POGLAVLJE 5: CLI ALAT I SKRIPTE ZA GRADNJU
+% ============================================================================
+\chapter{Komandna linija (CLI), gradnja i instalacija}
+
+\section{Gradnja kompajlera iz izvornog koda}
+Jedini preduslov za gradnju BOS kompajlera je C++17 kompajler (\texttt{g++} 10+ ili
+\texttt{clang++} 11+). Dostupni su \texttt{Makefile} i univerzalne skripte za
+Windows, Linux i macOS.
+
+\begin{lstlisting}[style=bashStyle, caption={Gradnja kompajlera i pokretanje testova na različitim platformama}]
+# Linux / macOS (preko Makefile-a)
+make
+make test
+
+# Linux / macOS (preko build.sh skripte)
+./build.sh
+./build.sh test
+
+# Windows (bez potrebe za 'make' alatom)
+.\build.bat
+.\build.bat test
+\end{lstlisting}
+
+Za automatsko pokretanje lokalnog BOS Studio okruženja obezbijeđene su skripte
+\texttt{pokreni-ide.bat} (Windows) i \texttt{pokreni-ide.sh} (Linux/macOS), koje
+provjeravaju prisustvo Node.js 20+ i \texttt{g++}, po potrebi kompajliraju
+\texttt{bin/bos} i \texttt{bin/bos\_tests}, instaliraju \texttt{npm} pakete pri prvom
+pokretanju, otvaraju preglednik na \texttt{http://localhost:3000} i startuju server.
+
+\section{CLI komande i opcije inspekcije}
+\begin{lstlisting}[style=bashStyle, caption={Osnovne komande BOS CLI alata}]
+./bin/bos pokreni examples/dobrodosli.bos       # Prevođenje i izvršavanje na VM-u
+./bin/bos prevedi examples/dobrodosli.bos       # Generiše examples/dobrodosli.bosb
+./bin/bos pokreni examples/dobrodosli.bosb      # Pokretanje binarnog .bosb fajla
+./bin/bos provjeri examples/dobrodosli.bos      # Samo leksička, sintaksna i semantička provjera
+./bin/bos verzija                               # Prikaz verzije BOS 0.2.0
+./bin/bos pomoc                                 # Pomoć na bosanskom jeziku
+\end{lstlisting}
+
+\begin{table}[H]
+  \centering
+  \caption{Dodatne zastavice i IDE režimi BOS CLI alata}
+  \label{tab:cli_flags}
+  \begin{tabularx}{\textwidth}{L{4.2cm} Y}
+    \toprule
+    \textbf{Zastavica} & \textbf{Namjena} \\
+    \midrule
+    \texttt{--tokens} & Ispisuje sve tokene dobijene iz leksera \\
+    \texttt{--ast} & Ispisuje apstraktno sintaksno stablo (nakon optimizacije u parseru) \\
+    \texttt{--ir} & Disasemblira i ispisuje generisani BOS IR bajtkod \\
+    \texttt{--json} & Strukturirani JSON izlaz (dijagnostike, stdout, tokeni, AST, IR, vrijeme) \\
+    \texttt{--module-dir <dir>} & Dodatni direktorij za pretragu korisničkih \texttt{.bos} modula \\
+    \texttt{--sandbox-dir <dir>} & Ograničava modul \texttt{datoteke} na zadani direktorij \\
+    \texttt{--interactive-ide} & Interaktivni protokol za komunikaciju sa BOS Studio terminalom (SSE) \\
+    \texttt{--debug-ide} & Pokreće VM u debug režimu sa podrškom za IDE kontrole \\
+    \texttt{--stop-on-entry} & Automatski pauzira izvršavanje na prvoj instrukciji \\
+    \texttt{--breakpoints <csv>} & Lista početnih breakpoint linija odvojenih zarezima \\
+    \texttt{--debug-fd / --debug-cmd-file} & Komunikacijski kanal za komande debuggera \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+Na Windowsu je u \texttt{compiler/cli/main.cpp} ugrađena i podrška za pravilno
+prikazivanje bosanskih karaktera u konzoli (\texttt{WinConsoleUtf8Buf}, UTF-8 izlazna
+kodna stranica), tako da \texttt{č, ć, ž, š, đ} rade ispravno u PowerShell-u i CMD-u.
+
+\bosscreenshot{slika_12_cli_terminal.png}
+  {Izvršavanje BOS CLI alata u terminalu}
+  {Uključite terminal u kojem se vide komande: \texttt{bos verzija},
+   \texttt{bos pokreni examples/dobrodosli.bos}, \texttt{bos prevedi} i opcionalno
+   \texttt{bos provjeri --ir}.}
+
+% ============================================================================
+% POGLAVLJE 6: BOS STUDIO (WEB I LOKALNI IDE)
+% ============================================================================
+\chapter{BOS Studio — Razvojno okruženje i backend API}
+
+\section{Arhitektura BOS Studija}
+BOS Studio je potpuno integrisano razvojno okruženje napravljeno pomoću
+\textbf{React 19}, \textbf{Monaco Editor-a} (sa prilagođenom \texttt{bos-dark} temom
+i definicijom jezika \texttt{bosLanguage.ts}), \textbf{Tailwind CSS-a},
+\textbf{Express} servera i \textbf{Vite-a} (\texttt{server.ts}). Sva izvršavanja idu
+direktno kroz stvarni C++17 binarni kompajler \texttt{bin/bos} — nema simulacije niti
+lažnog interpretera u JavaScriptu.
+
+Glavni interfejs podijeljen je na tri logičke zone:
+\begin{itemize}[leftmargin=1.5em]
+  \item \textbf{Gornja traka}: navigacija između pogleda \textit{Editor}, \textit{Specifikacija} i \textit{Testovi}, te glavno dugme \textbf{Pokreni} (\texttt{Ctrl+Enter}).
+  \item \textbf{Lijevi panel (Radni prostor)}: kreiranje, otvaranje, preuzimanje pojedinačnih \texttt{.bos} fajlova i brisanje, plus dugmad za pakovanje i preuzimanje cijelog lokalnog IDE-a (\textbf{\texttt{bos-lokalni-ide.zip}}) i VS Code ekstenzije (\textbf{\texttt{.vsix}}).
+  \item \textbf{Centralni editor i donja radna ploča}: tabovi otvorenih fajlova, alatna traka (\textit{Debug}, \textit{Provjeri}, \textit{Prevedi (.bosb)}, \textit{Snimi}, \textit{Ulaz (stdin)}), Monaco editor sa marginom za breakpointe i šest donjih tabova: \textbf{Terminal}, \textbf{Debugger}, \textbf{Dijagnostika}, \textbf{IR Bajtkod}, \textbf{AST} i \textbf{Tokeni}.
+\end{itemize}
+
+\bosscreenshot{slika_01_bos_studio_pregled.png}
+  {Glavni interfejs BOS Studio razvojnog okruženja}
+  {Snimite cijeli prozor BOS Studija na pogledu \textit{Editor} tako da se jasno vide
+   lijevi panel \textit{Radni prostor} (sa listom \texttt{.bos} fajlova i dugmadima za
+   preuzimanje ZIP/VSIX paketa), Monaco editor sa obojenim BOS kodom i donji panel.}
+
+\section{Ključne mogućnosti BOS Studija}
+\subsection{Izvršavanje i interaktivni terminal (SSE)}
+Programi se mogu pokretati u dva režima: standardnom (sa unaprijed pripremljenim
+\textit{Ulaz (stdin)}) ili interaktivnom preko \textit{Server-Sent Events} (SSE).
+Kada program naiđe na naredbu \texttt{ucitaj}, terminal označava čekanje unosa i
+prikazuje očekivani tip podatka (\texttt{tekst}, \texttt{cijeli broj},
+\texttt{decimalni broj}, \texttt{tačno/netačno}, \texttt{znak},
+\texttt{veliki cijeli broj}, \texttt{dugi decimalni broj}).
+
+\bosscreenshot{slika_02_obavezni_program.png}
+  {Izvršavanje obaveznog programa \texttt{dobrodosli.bos}}
+  {Prikažite otvorenu datoteku \texttt{dobrodosli.bos} u editoru i uspješan ispis
+   u tabu \textit{Terminal} (\texttt{Dobro dosao u BOS!}, \texttt{Ime: Ajdin},
+   \texttt{Punoljetan}, \texttt{Rezultat: 70}) zajedno sa statusom \texttt{OK},
+   vremenom izvršavanja i brojem VM instrukcija.}
+
+\bosscreenshot{slika_06_interaktivni_ucitaj.png}
+  {Interaktivni rad sa naredbom \texttt{ucitaj} u BOS Studio terminalu}
+  {Pokrenite program koji koristi \texttt{ucitaj} i snimite trenutak dok program čeka
+   unos ili nakon što je korisnik unio vrijednost direktno u terminalu (žuti tekst unosa).}
+
+\subsection{Vizuelni VM Debugger}
+Klikom pored broja linije u Monaco editoru postavlja se ili uklanja crveni breakpoint.
+Pokretanjem dugmeta \textbf{Debug} otvara se debug sesija sa kontrolama
+\textbf{Nastavi}, \textbf{Korak} (\textit{StepOver}) i \textbf{Zaustavi}. Pauzirana
+linija se osvjetljava u editoru, dok tab \textit{Debugger} u tri kolone prikazuje
+\textbf{Pozivni stek (Call Stack)}, \textbf{Lokalne promjenljive} i
+\textbf{Globalne promjenljive}.
+
+\bosscreenshot{slika_05_debugger.png}
+  {Aktivna sesija VM Debuggera u BOS Studiju}
+  {Postavite breakpoint u funkciji ili petlji, kliknite \textit{Debug} i snimite
+   pauzirano stanje sa vidljivim crvenim breakpointom, označenom linijom, kontrolama
+   \textit{Nastavi / Korak / Zaustavi} i tabelama pozivnog steka i promjenljivih.}
+
+\subsection{Dijagnostika i inspekcija faza kompajlera}
+Greške iz kompajlera automatski se mapiraju u Monaco editoru (crveno podvlačenje sa
+opisom i kodom greške) i u tabu \textit{Dijagnostika}, gdje klik na stavku direktno
+skače na odgovarajuću liniju i kolonu. Tabovi \textit{Tokeni}, \textit{AST} i
+\textit{IR Bajtkod} pružaju uvid u sve interne faze prevođenja.
+
+\bosscreenshot{slika_03_dijagnostika.png}
+  {Prikaz leksičkih, sintaksnih i semantičkih grešaka}
+  {Namjerno napravite grešku u kodu (npr. pogrešan tip ili nedefinisana promjenljiva),
+   kliknite \textit{Provjeri} i snimite podvučenu liniju u editoru i tab \textit{Dijagnostika}.}
+
+\bosscreenshot{slika_04_inspekcija_tokeni_ast_ir.png}
+  {Inspekcija faza prevođenja: IR Bajtkod, AST i Tokeni}
+  {Snimite donji panel na tabu \textit{IR Bajtkod} (ili napravite kolaž sa tabovima
+   \textit{AST} i \textit{Tokeni}) kako bi se vidjele generisane instrukcije BOS VM-a.}
+
+\subsection{Prevođenje u binarni \texttt{.bosb} bajtkod}
+Klikom na \textbf{Prevedi (.bosb)} server kompajlira aktivni fajl (i sve njegove
+uvezene korisničke module) u samostalni binarni fajl, prikazuje zaglavlje
+\texttt{BOSB v2}, veličinu u bajtovima, heksadecimalni pregled i dugme za direktno
+preuzimanje prevedenog artifakta.
+
+\bosscreenshot{slika_11_prevedi_bosb.png}
+  {Prevođenje izvornog koda u binarni \texttt{.bosb} v2 bajtkod}
+  {Kliknite \textit{Prevedi (.bosb)} i snimite izlaz u tabu \textit{Terminal} gdje su
+   prikazani naziv artifakta, veličina u bajtovima, oznaka \texttt{BOSB v2},
+   heksadecimalni pregled i dugme za preuzimanje.}
+
+\subsection{Ugrađena dokumentacija i paket testova}
+Pogled \textbf{Specifikacija} prikazuje \texttt{SPECIFICATION.md} i
+\texttt{ARCHITECTURE.md} unutar IDE-a sa mogućnošću brzog umetanja primjera, dok
+pogled \textbf{Testovi} pokreće pravi \texttt{bin/bos\_tests} i prikazuje rezultat
+svih 27 testova.
+
+\bosscreenshot{slika_10_specifikacija_ide.png}
+  {Pogled \textit{Specifikacija} unutar BOS Studio IDE-a}
+  {Otvorite tab \textit{Specifikacija} u gornjoj navigaciji i snimite pregled
+   ugrađene dokumentacije jezika i arhitekture.}
+
+\section{Backend API rute (\texttt{server.ts})}
+\begin{table}[H]
+  \centering
+  \caption{REST i SSE endpointi BOS Studio backend servera}
+  \label{tab:api}
+  \begin{tabularx}{\textwidth}{L{4.8cm} L{1.5cm} Y}
+    \toprule
+    \textbf{Ruta} & \textbf{Metoda} & \textbf{Opis} \\
+    \midrule
+    \texttt{/api/version} & GET & Vraća verziju BOS kompajlera \\
+    \texttt{/api/files} & GET & Lista svih \texttt{.bos} datoteka u radnom prostoru \\
+    \texttt{/api/files/:name} & PUT / DEL & Snimanje ili brisanje \texttt{.bos} datoteke \\
+    \texttt{/api/files/:name/download} & GET & Preuzimanje pojedinačne \texttt{.bos} datoteke \\
+    \texttt{/api/project/download} & GET & Dinamičko pakovanje i preuzimanje \texttt{bos-lokalni-ide.zip} \\
+    \texttt{/api/vscode/download} & GET & Dinamičko pakovanje i preuzimanje VS Code ekstenzije (\texttt{.vsix}) \\
+    \texttt{/api/bos/execute} & POST & Pokretanje \texttt{pokreni}, \texttt{prevedi} ili \texttt{provjeri} (JSON) \\
+    \texttt{/api/bos/session} & POST & Kreiranje interaktivne ili debug sesije \\
+    \texttt{/api/bos/session/:id/stream} & GET & SSE tok izlaza, zahtjeva za unos i debug snimaka \\
+    \texttt{/api/bos/session/:id/input} & POST & Slanje linije unosa u aktivnu \texttt{ucitaj} sesiju \\
+    \texttt{/api/bos/session/:id/debug} & POST & Slanje komandi \texttt{continue}, \texttt{step}, \texttt{stop}, \texttt{breakpoints} \\
+    \texttt{/api/bos/session/:id/stop} & POST & Prekidanje aktivne sesije \\
+    \texttt{/api/bos/tests} & POST & Izvršavanje \texttt{bin/bos\_tests} i parsiranje rezultata \\
+    \texttt{/api/docs} & GET & Vraća sadržaj \texttt{SPECIFICATION.md} i \texttt{ARCHITECTURE.md} \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+% ============================================================================
+% POGLAVLJE 7: VS CODE EKSTENZIJA
+% ============================================================================
+\chapter{Visual Studio Code ekstenzija (\texttt{bos-jezik} v0.2.0)}
+
+Direktorijum \texttt{vscode-extension/} sadrži kompletnu ekstenziju za Visual Studio
+Code, koja se može direktno spakovati i preuzeti iz BOS Studija kao \texttt{.vsix}
+datoteka (endpoint \texttt{/api/vscode/download}).
+
+\section{Mogućnosti ekstenzije}
+\begin{itemize}[leftmargin=1.5em]
+  \item \textbf{Isticanje sintakse}: TextMate gramatika (\texttt{syntaxes/bos.tmLanguage.json}) za sve BOS ključne riječi, tipove, operatore, komentare i stringove sa UTF-8 podrškom.
+  \item \textbf{Konfiguracija jezika}: automatsko zatvaranje zagrada i navodnika, komentari i uvlačenje (\texttt{language-configuration.json}).
+  \item \textbf{Snippeti}: brzi šabloni koda za najčešće BOS konstrukcije (\texttt{snippets/bos.json}).
+  \item \textbf{Dijagnostika u realnom vremenu}: poziva \texttt{bos provjeri <fajl> --json} prilikom otvaranja (\texttt{bos.checkOnOpen}) i snimanja (\texttt{bos.checkOnSave}) te mapira greške direktno u VS Code \textit{Problems} panel.
+  \item \textbf{Integrisani terminal}: pokretanje aktivnog \texttt{.bos} fajla direktno u VS Code terminalu (sa ispravnim citiranjem za PowerShell na Windowsu i Bash na Linuxu/macOS-u).
+\end{itemize}
+
+\section{Komande i podešavanja}
+\begin{table}[H]
+  \centering
+  \caption{Komande i konfiguracijske opcije ekstenzije \texttt{bos-jezik} v0.2.0}
+  \label{tab:vscode}
+  \begin{tabularx}{\textwidth}{L{4.5cm} Y}
+    \toprule
+    \textbf{ID} & \textbf{Opis} \\
+    \midrule
+    \texttt{bos.pokreni} & Snima i pokreće aktivni \texttt{.bos} fajl u integrisanom BOS terminalu \\
+    \texttt{bos.provjeri} & Pokreće provjeru i prikazuje dijagnostiku u \textit{Problems} panelu \\
+    \texttt{bos.prevedi} & Prevodi aktivni fajl u binarni \texttt{.bosb} bajtkod \\
+    \texttt{bos.otvoriPostavke} & Otvara postavku \texttt{bos.compilerPath} \\
+    \midrule
+    \texttt{bos.compilerPath} & Putanja do \texttt{bin/bos} ili \texttt{bin/bos.exe} (podržava \texttt{\$\{workspaceFolder\}}) \\
+    \texttt{bos.checkOnSave} & Automatska provjera pri snimanju (podrazumijevano: \texttt{true}) \\
+    \texttt{bos.checkOnOpen} & Automatska provjera pri otvaranju (podrazumijevano: \texttt{true}) \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\bosscreenshot{slika_13_vscode_ekstenzija.png}
+  {BOS ekstenzija \texttt{bos-jezik} v0.2.0 u Visual Studio Code-u}
+  {Otvorite \texttt{.bos} datoteku u VS Code-u sa instaliranom ekstenzijom tako da se
+   vide bojenje sintakse, \textit{Problems} panel (ili provjera) i pokretanje u
+   integrisanom BOS terminalu.}
+
+% ============================================================================
+% POGLAVLJE 8: PRIMJERI PROGRAMA
+% ============================================================================
+\chapter{Primjeri BOS programa}
+
+Direktorijum \texttt{examples/} sadrži osam kompletnih programa koji pokrivaju sve
+aspekte jezika BOS v0.2:
+\begin{itemize}[leftmargin=1.5em]
+  \item \texttt{dobrodosli.bos} — osnovni program (promjenljive, uslovi, aritmetika),
+  \item \texttt{rekurzija\_petlje.bos} — petlje, \texttt{prekini}/\texttt{nastavi} i rekurzija,
+  \item \texttt{studenti\_kolekcije.bos} — zapisi (\texttt{zapis Student}), liste i rječnici,
+  \item \texttt{klase\_nasljedjivanje.bos} — klase, enkapsulacija i nasljeđivanje,
+  \item \texttt{greske\_datoteke.bos} — obrada grešaka (\texttt{pokusaj/uhvati}) i rad sa datotekama,
+  \item \texttt{pomocne\_funkcije.bos} i \texttt{moduli\_primjer.bos} — demonstracija vlastitih modula,
+  \item \texttt{veliki\_sistem\_test.bos} — veliki integracijski primjer od \textbf{878 linija}.
+\end{itemize}
+
+\section{Primjer korisničkih modula (\texttt{moduli\_primjer.bos})}
+\begin{lstlisting}[caption={Pomoćni modul \texttt{examples/pomocne\_funkcije.bos}}]
+koristi matematika
+
+stalno PODRAZUMIJEVANI_POPUST kao decimalni = 0.10
+
+zapis Stavka {
+    naziv kao tekst
+    cijena kao decimalni
+    kolicina kao cijeli
+}
+
+fn formatirajIznos(iznos kao decimalni) vraća tekst {
+    vrati "" + iznos + " KM"
+}
+
+fn izracunajUkupno(stavke kao lista<Stavka>, popust kao decimalni) vraća decimalni {
+    neka zbir kao decimalni = 0.0
+    za svaki s u stavke {
+        zbir += s.cijena * s.kolicina
+    }
+    vrati zbir * (1.0 - popust)
+}
+
+fn hipotenuza(a kao decimalni, b kao decimalni) vraća decimalni {
+    vrati sqrt(pow(a, 2.0) + pow(b, 2.0))
+}
+\end{lstlisting}
+
+\begin{lstlisting}[caption={Glavni program \texttt{examples/moduli\_primjer.bos}}]
+koristi pomocne_funkcije
+koristi tekst
+
+ispisi "=== Uvoz vlastitih .bos modula ==="
+
+neka korpa kao lista<Stavka> = [
+    Stavka("Knjiga o kompajlerima", 45.0, 1),
+    Stavka("Bilježnica A4", 4.5, 4),
+    Stavka("Čaj od kamilice", 3.5, 2)
+]
+
+ispisi tekst.veliko("stavke na računu:")
+za svaki s u korpa {
+    ispisi " - " + s.naziv + " (" + s.kolicina + "x) = " + formatirajIznos(s.cijena * s.kolicina)
+}
+
+neka ukupno = izracunajUkupno(korpa, PODRAZUMIJEVANI_POPUST)
+ispisi "Ukupno sa popustom (" + (PODRAZUMIJEVANI_POPUST * 100.0) + "%): " + formatirajIznos(ukupno)
+ispisi "Hipotenuza (3, 4) iz modula: " + hipotenuza(3.0, 4.0)
+\end{lstlisting}
+
+\bosscreenshot{slika_07_moduli_primjer.png}
+  {Uvoz i izvršavanje korisničkog modula \texttt{moduli\_primjer.bos}}
+  {Otvorite \texttt{moduli\_primjer.bos} (uz prisutan \texttt{pomocne\_funkcije.bos} u
+   radnom prostoru), pokrenite program i snimite izlaz u terminalu.}
+
+\section{Sveobuhvatni sistem-test (\texttt{veliki\_sistem\_test.bos})}
+Datoteka \texttt{examples/veliki\_sistem\_test.bos} (878 linija) predstavlja realan
+stres-test cjelokupnog BOS v0.2 kompajlera i VM-a, a obuhvata:
+\begin{itemize}[leftmargin=1.5em]
+  \item OOP hijerarhiju (\texttt{Osoba} $\rightarrow$ \texttt{Zaposlenik} / \texttt{Student}), \texttt{BankovniRacun} i \texttt{Skladiste},
+  \item klasične algoritme: \textit{selection sort}, binarna pretraga, Eratostenovo sito, množenje matrica i 2D Euklidska udaljenost,
+  \item \texttt{BigInt} proračune: faktorijel, Fibonacci, binomni koeficijenti i Diffie--Hellman razmjena ključeva sa 40-cifrenim prostim brojem,
+  \item numeričke redove u \texttt{dugi\_decimalni} preciznosti: Nilakantha red za $\pi$ i Taylorov red za $e$,
+  \item obradu UTF-8 bosanskog teksta i provjeru palindroma,
+  \item rad sa rječnicima, izuzecima i datotekama unutar sandboxa.
+\end{itemize}
+
+\bosscreenshot{slika_08_veliki_sistem_test.png}
+  {Izvršavanje sveobuhvatnog programa \texttt{veliki\_sistem\_test.bos}}
+  {Pokrenite \texttt{veliki\_sistem\_test.bos} u BOS Studiju ili terminalu i snimite
+   izlaz koji potvrđuje uspješno izvršavanje OOP, algoritamskih, \texttt{BigInt} i
+   \texttt{dugi\_decimalni} testova.}
+
+% ============================================================================
+% POGLAVLJE 9: TESTIRANJE I VERIFIKACIJA
+% ============================================================================
+\chapter{Automatsko testiranje i verifikacija}
+
+Testni paket u \texttt{tests/test\_runner.cpp} sastoji se od \textbf{27 automatskih
+C++17 jediničnih i integracijskih testova} koji se grade i pokreću komandom
+\texttt{make test} (ili \texttt{build.bat test} / \texttt{build.sh test}), kao i
+direktno iz pogleda \textit{Testovi} u BOS Studiju.
+
+\begin{longtable}{L{0.9cm} L{13.9cm}}
+  \caption{Lista svih 27 automatskih testova u \texttt{tests/test\_runner.cpp}}
+  \label{tab:tests} \\
+  \toprule
+  \textbf{Br.} & \textbf{Naziv testa} \\
+  \midrule
+  \endfirsthead
+  \toprule
+  \textbf{Br.} & \textbf{Naziv testa (nastavak)} \\
+  \midrule
+  \endhead
+  \bottomrule
+  \endfoot
+  00. & Obavezni testni program (Dobro dosao u BOS) \\
+  01. & Lekser: UTF-8 ključne riječi, \texttt{čćžšđ} identifikatori i komentari \\
+  02. & Promjenljive, inferencija tipova i konstante \\
+  03. & Svi primitivni tipovi (\texttt{cijeli}, \texttt{decimalni}, \texttt{tekst}, \texttt{znak}, \texttt{logički}) \\
+  04. & Aritmetički operatori i prioritet operacija \\
+  05. & Logički izrazi (\texttt{i}, \texttt{ili}, \texttt{ne}) i kratki spoj \\
+  06. & Ugniježđeni uslovi (\texttt{ako} / \texttt{inače ako} / \texttt{inače}) \\
+  07. & Sve vrste petlji (\texttt{ponavljaj}, \texttt{za svaki}, \texttt{dok}) + \texttt{prekini}/\texttt{nastavi} \\
+  08. & Funkcije, parametri, povratne vrijednosti i opseg \\
+  09. & Rekurzija (faktorijel i Fibonacci) \\
+  10. & Kolekcije (\texttt{niz}, \texttt{lista}, \texttt{rjecnik}, \texttt{dodaj}, \texttt{ukloni}, \texttt{velicina}) \\
+  11. & Strukture (\texttt{zapis Student}) \\
+  12. & Klase, metode, konstruktor i kontrola pristupa (\texttt{javno}/\texttt{privatno}) \\
+  13. & Nasljeđivanje klasa (\texttt{nasljeduje}) i preglasavanje metoda \\
+  14. & Ulaz i izlaz (\texttt{ucitaj} + \texttt{ispisi}) \\
+  15. & Detekcija neispravne sintakse \\
+  16. & Detekcija grešaka tipova \\
+  17. & Detekcija nedefinisanih promjenljivih \\
+  18. & Dijeljenje sa nulom i hvatanje greške (\texttt{pokusaj}/\texttt{uhvati}) \\
+  19. & Standardna biblioteka (\texttt{matematika}, \texttt{tekst}, \texttt{kolekcije}, \texttt{datoteke}) i UTF-8 \\
+  20. & Binarni bajtkod (\texttt{.bosb}) zapis i ponovno izvršavanje na VM-u \\
+  21. & \textbf{v0.2:} Sintaksa v0.2: vitičaste zagrade \texttt{\{\}}, \texttt{fn} sinonim, \texttt{++} i \texttt{--} operatori \\
+  22. & \textbf{v0.2:} Granice numeričkih tipova (\texttt{MAX\_CIJELI}, \texttt{MIN\_CIJELI}, \texttt{decimalni}, \texttt{dugi\_decimalni}) \\
+  23. & \textbf{v0.2:} Tipovi velike preciznosti (\texttt{veliki\_cijeli}, \texttt{dugi\_decimalni}) i konverzije \\
+  24. & \textbf{v0.2:} VM Debugger: breakpointi, \texttt{StepOver}, pregled promjenljivih i \texttt{Stop} \\
+  25. & \textbf{v0.2:} Optimizacija u parseru (\textit{constant folding}) i brze funkcije \texttt{pow}/\texttt{sqrt} \\
+  26. & \textbf{v0.2:} Korisnički \texttt{.bos} moduli (uvoz, dedup, ciklus i samostalni \texttt{.bosb}) \\
+\end{longtable}
+
+\bosscreenshot{slika_09_testovi_27.png}
+  {Rezultati izvršavanja automatskog test paketa (27 testova)}
+  {Otvorite tab \textit{Testovi} u gornjoj navigaciji BOS Studija nakon što se pokrene
+   \texttt{bin/bos\_tests}, tako da se vidi ukupan rezultat i lista testova \texttt{00.}--\texttt{26.}.}
+
+% ============================================================================
+% POGLAVLJE 10: SIGURNOSNI ASPEKTI
+% ============================================================================
+\chapter{Sigurnosni mehanizmi i ograničenja}
+
+Radi bezbjednog izvršavanja korisničkog koda u lokalnom i web okruženju, sistem
+primjenjuje sljedeće mjere zaštite:
+
+\begin{itemize}[leftmargin=1.5em]
+  \item \textbf{Sandbox za modul \texttt{datoteke}}: funkcija \texttt{StandardLibrary::resolveSafePath} kanonikalizuje putanje putem \texttt{std::filesystem::weakly\_canonical} i odbija svaki pokušaj pristupa izvan \texttt{--sandbox-dir} direktorija (npr. \textit{path traversal} napadi \texttt{../../}) sa sigurnosnom greškom kod~\texttt{403}. Backend server koristi izolovan privremeni direktorij (\texttt{os.tmpdir()/bos\_sandbox}).
+  \item \textbf{Zaštita od beskonačnih petlji i preliva steka}: \texttt{VMOptions} postavlja limit \texttt{maxSteps = 5\,000\,000} VM instrukcija i maksimalnu dubinu rekurzije \texttt{maxCallDepth = 512}.
+  \item \textbf{Sigurno pokretanje procesa}: \texttt{server.ts} i VS Code ekstenzija pozivaju binarni kompajler isključivo pomoću \texttt{execFile} / argumentnih nizova (bez interpretacije kroz shell), čime se sprječava \textit{command injection}.
+  \item \textbf{Vremenska ograničenja (timeout)}: API pozivi i interaktivne sesije imaju definisane timeout mehanizme koji čiste blokirane procese (npr. \texttt{5000 ms} za standardne pozive i ograničenja za pakovanje/gradnju).
+  \item \textbf{Zaštita pri čitanju binarnog bajtkoda}: \texttt{BytecodeFormat::readFromFile} provjerava magični potpis \texttt{0x42534F42}, verziju formata i gornju granicu dužine stringova ($64\text{ MB}$) kako bi se spriječila zlonamjerna alokacija memorije iz oštećenih fajlova.
+\end{itemize}
+
+% ============================================================================
+% POGLAVLJE 11: OGRANIČENJA I BUDUĆI RAZVOJ
+% ============================================================================
+\chapter{Trenutna ograničenja i plan budućeg razvoja}
+
+\section{Poznata ograničenja verzije v0.2.0}
+Radi transparentnosti dokumentacije, važno je jasno navesti funkcionalnosti koje još
+nisu implementirane u verziji v0.2.0:
+\begin{itemize}[leftmargin=1.5em]
+  \item Trenutni backend cilja vlastitu bajtkod virtuelnu mašinu (\texttt{.bosb} v2); nativni mašinski kod (npr. preko LLVM-a ili C++ transpajlera) još nije implementiran.
+  \item Preopterećenje funkcija (\textit{function overloading}) po broju ili tipu parametara nije podržano.
+  \item Generički tipovi postoje za ugrađene kolekcije (\texttt{niz<T>}, \texttt{lista<T>}, \texttt{rjecnik<K,V>}), ali korisnički definisane generičke klase i funkcije nisu dio verzije v0.2.
+  \item Modul \texttt{datoteke} ne podržava binarni I/O ni napredno rukovanje direktorijumima.
+\end{itemize}
+
+\section{Plan budućeg razvoja (Roadmap)}
+\begin{enumerate}[leftmargin=1.5em]
+  \item \textbf{LLVM / nativni backend}: generisanje nativnih izvršnih datoteka radi maksimalnih performansi.
+  \item \textbf{Generičke korisničke klase i funkcije} i proširena provjera tipova.
+  \item \textbf{Preopterećenje funkcija i metoda} (\textit{overloading}).
+  \item \textbf{Proširenje standardne biblioteke}: mrežni moduli, JSON, datum/vrijeme, regularni izrazi i trigonometrijske funkcije.
+  \item \textbf{Language Server Protocol (LSP)}: jedinstveni server za automatsko dovršavanje, navigaciju na definiciju i refaktorisanje u VS Code-u i BOS Studiju.
+  \item \textbf{Upravitelj paketa}: standardizovan način dijeljenja i instalacije \texttt{.bos} biblioteka.
+\end{enumerate}
+
+% ============================================================================
+% POGLAVLJE 12: ZAKLJUČAK
+% ============================================================================
+\chapter{Zaključak}
+
+Projekat \textbf{BOS — Bosanski objektni sistem (v0.2.0)} predstavlja funkcionalno,
+koherentno i proširivo okruženje za programiranje na bosanskom jeziku. Kroz jasnu
+višeslojnu arhitekturu kompajlera u standardnom C++17 — od UTF-8 leksera i parsera sa
+savijanjem konstanti, preko sistema korisničkih \texttt{.bos} modula i semantičke
+analize, do IR bajtkoda, vlastitog \texttt{BigInt} tipa, binarnog \texttt{.bosb} v2
+formata i virtuelne mašine sa ugrađenim debuggerom — ostvaren je pravi prevodilački
+lanac bez vanjskih zavisnosti.
+
+Dodavanjem \textbf{BOS Studio} razvojnog okruženja (sa interaktivnim SSE terminalom,
+vizuelnim debuggerom, inspekcijom svih faza kompilacije i paketom za preuzimanje
+lokalnog IDE-a), \textbf{VS Code ekstenzije} (\texttt{bos-jezik} v0.2.0) te
+\textbf{27 automatskih testova} i velikog integracijskog testa od 878 linija, sistem je
+spreman kako za edukativnu upotrebu, tako i za daljnji razvoj prema nativnom backendu i
+naprednim jezičkim konstrukcijama.
+
+% ============================================================================
+% DODATAK: PREGLED KODOVA GREŠAKA
+% ============================================================================
+\appendix
+\chapter{Pregled kategorija kodova grešaka}
+
+Dijagnostički podsistem (\texttt{compiler/diagnostics/}) koristi prefikse koji jasno
+identifikuju fazu prevođenja ili izvršavanja u kojoj je nastala greška.
+
+\begin{table}[H]
+  \centering
+  \caption{Kategorije dijagnostičkih i runtime kodova grešaka u BOS v0.2.0}
+  \label{tab:errors}
+  \begin{tabularx}{\textwidth}{L{2.8cm} L{3.2cm} Y}
+    \toprule
+    \textbf{Raspon koda} & \textbf{Faza} & \textbf{Tipične situacije} \\
+    \midrule
+    \texttt{L001 -- L011} & Lekser & Nezatvoren string/znak/komentar, nevažeći UTF-8 ili nepoznat simbol \\
+    \texttt{P001 -- P056} & Parser & Nedostaje \texttt{kraj}/\texttt{\}}, \texttt{onda}/\texttt{radi}, zagrada, tip, naziv promjenljive ili neočekivan token \\
+    \texttt{M001 -- M002} & Moduli & \texttt{M001}: modul nije pronađen; \texttt{M002}: detektovan kružni uvoz modula \\
+    \texttt{S001 -- S117} & Semantička analiza & Nedefinisan simbol, nekompatibilni tipovi, izmjena konstante, povreda \texttt{privatno} pristupa, pogrešan broj argumenata, nevažeći \texttt{vrati}/\texttt{prekini}/\texttt{nastavi} \\
+    \texttt{B001}, \texttt{C001} & CLI / Bajtkod & Greška pri čitanju/pisanju ulazne ili izlazne \texttt{.bosb} datoteke \\
+    \texttt{103 -- 110} & Runtime (Stdlib) & Indeks izvan opsega (\texttt{103}), nepoznata funkcija/konstanta (\texttt{104}), pogrešan broj argumenata (\texttt{105}), korijen negativnog broja (\texttt{106}), greške otvaranja/čitanja/pisanja datoteke (\texttt{107--110}) \\
+    \texttt{403} & Sigurnost (Sandbox) & Pokušaj pristupa datoteci izvan dozvoljenog \texttt{--sandbox-dir} direktorija \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\bosnapomena{Uputstvo za dodavanje screenshotova}{
+  Kreirajte poddirektorij \texttt{slike/} pored ove \texttt{.tex} datoteke i u njega
+  sačuvajte slike pod nazivima navedenim u \textit{Listi slika} (od
+  \texttt{slika\_01\_bos\_studio\_pregled.png} do \texttt{slika\_13\_vscode\_ekstenzija.png}).
+  Potom u definiciji makroa \texttt{\textbackslash bosscreenshot} na vrhu dokumenta
+  odkomentarišite liniju \texttt{\textbackslash includegraphics} i zakomentarišite
+  \texttt{\textbackslash fcolorbox} blok. Pri prevođenju pokrenite \texttt{pdflatex}
+  dva puta kako bi se ispravno ažurirali sadržaj, liste slika i tabela.
+}
+
+\end{document}
