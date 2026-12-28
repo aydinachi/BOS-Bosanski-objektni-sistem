@@ -10,6 +10,7 @@ SRCS=(
   compiler/types/type.cpp
   compiler/ast/ast_printer.cpp
   compiler/parser/parser.cpp
+  compiler/modules/module_loader.cpp
   compiler/semantic/symbol_table.cpp
   compiler/semantic/analyzer.cpp
   compiler/ir/ir.cpp

@@ -1189,6 +1189,15 @@ TypePtr SemanticAnalyzer::analyzeCall(CallExpr& call) {
             return call.inferredType;
         }
 
+        // Direct math functions (pow/stepen, sqrt/korijen, abs/apsolutno, min/minimum, max/maksimum)
+        if (id->name == "pow" || id->name == "stepen" ||
+            id->name == "sqrt" || id->name == "korijen" ||
+            id->name == "abs" || id->name == "apsolutno" ||
+            id->name == "min" || id->name == "minimum" ||
+            id->name == "max" || id->name == "maksimum") {
+            return analyzeModuleCall("matematika", id->name, call);
+        }
+
         // Unknown function
         for (auto& a : call.args) analyzeExpr(*a);
         diagnostics_.error(DiagnosticStage::Semantic, call.location,
@@ -1281,47 +1290,55 @@ TypePtr SemanticAnalyzer::analyzeModuleCall(const std::string& modName, const st
             }
             return Type::cijeli();
         };
-        if (funcName == "apsolutno") {
+        if (funcName == "apsolutno" || funcName == "abs") {
             if (checkArity(1)) {
                 if (!argTypes[0]->isError() && !argTypes[0]->isNumeric()) {
                     diagnostics_.error(DiagnosticStage::Semantic, call.args[0]->location,
                                        "'matematika.apsolutno' očekuje numerički argument.", "S089");
                 }
+                call.resolvedBuiltinModule = "matematika";
+                call.resolvedBuiltinFunc = "apsolutno";
                 if (argTypes[0]->kind == TypeKind::Cijeli) call.inferredType = Type::cijeli();
                 else if (argTypes[0]->kind == TypeKind::VelikiCijeli) call.inferredType = Type::velikiCijeli();
                 else if (argTypes[0]->kind == TypeKind::DugiDecimalni) call.inferredType = Type::dugiDecimalni();
                 else call.inferredType = Type::decimalni();
                 return call.inferredType;
             }
-        } else if (funcName == "korijen") {
+        } else if (funcName == "korijen" || funcName == "sqrt") {
             if (checkArity(1)) {
                 if (!argTypes[0]->isError() && !argTypes[0]->isNumeric()) {
                     diagnostics_.error(DiagnosticStage::Semantic, call.args[0]->location,
                                        "'matematika.korijen' očekuje numerički argument.", "S090");
                 }
+                call.resolvedBuiltinModule = "matematika";
+                call.resolvedBuiltinFunc = "korijen";
                 call.inferredType = (argTypes[0]->kind == TypeKind::DugiDecimalni)
                     ? Type::dugiDecimalni() : Type::decimalni();
                 return call.inferredType;
             }
-        } else if (funcName == "stepen") {
+        } else if (funcName == "stepen" || funcName == "pow") {
             if (checkArity(2)) {
                 if ((!argTypes[0]->isError() && !argTypes[0]->isNumeric()) ||
                     (!argTypes[1]->isError() && !argTypes[1]->isNumeric())) {
                     diagnostics_.error(DiagnosticStage::Semantic, call.location,
                                        "'matematika.stepen' očekuje dva numerička argumenta.", "S091");
                 }
+                call.resolvedBuiltinModule = "matematika";
+                call.resolvedBuiltinFunc = "stepen";
                 call.inferredType = (argTypes[0]->kind == TypeKind::DugiDecimalni ||
                                      argTypes[1]->kind == TypeKind::DugiDecimalni)
                     ? Type::dugiDecimalni() : Type::decimalni();
                 return call.inferredType;
             }
-        } else if (funcName == "minimum" || funcName == "maksimum") {
+        } else if (funcName == "minimum" || funcName == "min" || funcName == "maksimum" || funcName == "max") {
             if (checkArity(2)) {
                 if ((!argTypes[0]->isError() && !argTypes[0]->isNumeric()) ||
                     (!argTypes[1]->isError() && !argTypes[1]->isNumeric())) {
                     diagnostics_.error(DiagnosticStage::Semantic, call.location,
                                        "'matematika." + funcName + "' očekuje dva numerička argumenta.", "S092");
                 }
+                call.resolvedBuiltinModule = "matematika";
+                call.resolvedBuiltinFunc = (funcName == "min" || funcName == "minimum") ? "minimum" : "maksimum";
                 call.inferredType = promoteMath(argTypes[0], argTypes[1]);
                 return call.inferredType;
             }

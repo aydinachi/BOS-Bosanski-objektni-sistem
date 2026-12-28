@@ -45,13 +45,14 @@ Rezultat: 70
 - **Funkcije i rekurzija**: parametri, povratni tipovi (`vraća`), lokalni opseg, rekurzivni pozivi.
 - **Strukture i objektno-orijentisano programiranje**: `zapis`, `klasa`, konstruktori (`konstruktor`), `ovaj`, kontrola pristupa (`javno:`, `privatno:`) provjerena u fazi kompajliranja i nasljeđivanje (`nasljeduje`).
 - **Obrada grešaka**: `pokusaj / uhvati greska`, `baci`, hvatanje dijeljenja sa nulom, indeksa izvan opsega i I/O grešaka preko `greska.poruka` i `greska.kod`.
-- **Standardna biblioteka**:
-  - `matematika`: `apsolutno`, `korijen`, `stepen`, `minimum`, `maksimum`, `PI`, `E`, te konstante granica tipova
+- **Standardna biblioteka i vlastiti moduli**:
+  - `matematika`: `apsolutno` (`abs`), `korijen` (`sqrt`), `stepen` (`pow`), `minimum` (`min`), `maksimum` (`max`), `PI`, `E`, te konstante granica tipova
   - `tekst`: `duzina`, `veliko`, `malo`, `sadrzi` (UTF-8 svjestan za bosanska slova)
   - `kolekcije`: `lista`, `niz`, `dodaj`, `ukloni`, `velicina`
   - `datoteke`: `otvori`, `procitaj`, `zapisi`, `zatvori`
-- **Binarni bajtkod (`.bosb`), VM i Debugger**: `bos prevedi` generiše kompajliranu `.bosb` bajtkod datoteku, a VM podržava izvorne breakpointe, korak-po-korak izvršavanje i pregled steka i promjenljivih.
-- **BOS Studio (Web IDE)**: Monaco editor sa breakpointima i prilagođenim BOS označavanjem sintakse, interaktivnim terminalom za `učitaj`, debuggerom, preuzimanjem `.bos`/`.bosb`/projekta, te ugrađenim pokretačem C++17 testova.
+  - **Vlastiti `.bos` moduli**: `koristi moj_modul` (ili `koristi se moj_modul`) automatski učitava `moj_modul.bos`, uz detekciju kružnog uvoza i deduplikaciju
+- **Binarni bajtkod (`.bosb`), VM i Debugger**: `bos prevedi` generiše samostalnu kompajliranu `.bosb` bajtkod datoteku (uključujući uvezene module), a VM podržava izvorne breakpointe, korak-po-korak izvršavanje i pregled steka i promjenljivih.
+- **BOS Studio (Lokalni IDE) i VS Code ekstenzija**: Monaco editor sa breakpointima i prilagođenim BOS označavanjem sintakse, interaktivnim terminalom za `učitaj`, debuggerom, preuzimanjem `.bos`/`.bosb`/lokalnog IDE-a (`bos-lokalni-ide.zip`), VS Code ekstenzijom (`.vsix`) i ugrađenim pokretačem C++17 testova.
 
 ---
 
@@ -60,10 +61,11 @@ Rezultat: 70
 ```text
 .bos izvor (UTF-8)
   → Lekser (compiler/lexer)
-  → Parser (compiler/parser) → AST (compiler/ast)
+  → Parser + Constant Folding optimizator (compiler/parser) → AST (compiler/ast)
+  → Razrješivač vlastitih .bos modula (compiler/modules)
   → Semantički analizator i provjera tipova (compiler/semantic, compiler/types)
   → IR bajtkod generator (compiler/ir)
-  → [prevedi] Binarni .bosb format (compiler/backend/bytecode_format)
+  → [prevedi] Samostalni binarni .bosb format (compiler/backend/bytecode_format)
   → [pokreni] BOS Bajtkod VM (compiler/backend/vm) + Debugger + Standardna biblioteka (compiler/runtime)
 ```
 
@@ -78,8 +80,8 @@ Rezultat: 70
 ### 1. Gradnja C++17 kompajlera i pokretanje testova
 
 ```bash
-make          # Gradi ./bin/bos
-make test     # Gradi i pokreće svih 25 automatskih testova (./bin/bos_tests)
+make          # Gradi ./bin/bos (Windows: .\build.bat)
+make test     # Gradi i pokreće svih 27 automatskih testova (./bin/bos_tests)
 ```
 
 ### 2. Korištenje BOS CLI-a
@@ -98,11 +100,23 @@ Dodatne opcije za inspekciju kompajlera:
 ./bin/bos provjeri examples/dobrodosli.bos --tokens --ast --ir
 ```
 
-### 3. Pokretanje BOS Studio Web IDE-a
+### 3. Pokretanje BOS Studio lokalnog IDE-a
+
+Najbrži način (jednim klikom nakon raspakivanja `bos-lokalni-ide.zip`):
+
+```bash
+# Windows (dvoklik na pokreni-ide.bat ili u terminalu):
+pokreni-ide.bat
+
+# Linux / macOS:
+chmod +x pokreni-ide.sh && ./pokreni-ide.sh
+```
+
+Ili ručno:
 
 ```bash
 npm install
-make
+make          # Windows: .\build.bat test
 npm run dev
 ```
 
@@ -120,26 +134,31 @@ Zatim otvorite `http://localhost:3000`.
 │   ├── diagnostics/    # Dijagnostika grešaka na bosanskom jeziku (fajl:linija:kolona)
 │   ├── ir/             # BOS bajtkod opkodovi, disasembler i AST→IR generator
 │   ├── lexer/          # UTF-8 lekser i tabela bosanskih ključnih riječi
-│   ├── parser/         # Rekurzivni parser sa prioritetom operatora
+│   ├── modules/        # Razrješivač korisničkih .bos modula (dedup i ciklus detekcija)
+│   ├── parser/         # Rekurzivni parser sa optimizatorom konstantnih izraza
 │   ├── runtime/        # Runtime vrijednosti i standardna biblioteka
 │   ├── semantic/       # Tabela simbola, provjera tipova, opsega i pristupa
 │   └── types/          # Statički sistem tipova
 ├── docs/
-│   ├── SPECIFICATION.md  # Zvanična specifikacija BOS v0.1 jezika
+│   ├── SPECIFICATION.md  # Zvanična specifikacija BOS v0.2 jezika
 │   └── ARCHITECTURE.md   # Dokumentacija arhitekture kompajlera
-├── examples/           # Primjeri .bos programa
-├── tests/              # C++17 jedinični i integracijski testovi
+├── examples/           # Primjeri .bos programa (uključujući module i veliki sistem test)
+├── tests/              # C++17 jedinični i integracijski testovi (27 testova)
+├── vscode-extension/   # Visual Studio Code ekstenzija (.vsix)
 ├── src/                # BOS Studio frontend (React, TypeScript, Monaco Editor)
 ├── server.ts           # Express + Vite server za BOS Studio
+├── pokreni-ide.bat     # Pokretač lokalnog IDE-a jednim klikom (Windows)
+├── pokreni-ide.sh      # Pokretač lokalnog IDE-a (Linux/macOS)
+├── build.bat / build.sh # Skripte za gradnju bez make alata
 └── Makefile            # C++17 sistem gradnje
 ```
 
 ---
 
-## Ograničenja v0.1 i plan razvoja
+## Ograničenja v0.2 i plan razvoja
 
 - Trenutni backend kompajlira u **BOS binarni bajtkod (`.bosb`)** koji izvršava BOS VM. Nativni **LLVM** mašinski kod je planiran za buduće izdanje.
-- Planirane funkcionalnosti nakon v0.1: preopterećenje funkcija (*function overloading*), korisnički višejedinični moduli i korisnički generički tipovi (`klasa Kutija<T>`).
+- Planirane funkcionalnosti nakon v0.2: preopterećenje funkcija (*function overloading*) i korisnički generički tipovi (`klasa Kutija<T>`).
 
 ---
 

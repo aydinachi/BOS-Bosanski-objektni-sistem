@@ -4,6 +4,7 @@ import { spawn, execFileSync, type ChildProcess } from 'child_process';
 import { StringDecoder } from 'string_decoder';
 import crypto from 'crypto';
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import type { Writable } from 'stream';
 import { fileURLToPath } from 'url';
@@ -11,17 +12,31 @@ import { fileURLToPath } from 'url';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
+const IS_WIN = process.platform === 'win32';
 const ROOT_DIR = __dirname;
-const BOS_BIN = path.join(ROOT_DIR, 'bin', 'bos');
-const BOS_TESTS_BIN = path.join(ROOT_DIR, 'bin', 'bos_tests');
+const BOS_BIN = path.join(ROOT_DIR, 'bin', IS_WIN ? 'bos.exe' : 'bos');
+const BOS_TESTS_BIN = path.join(ROOT_DIR, 'bin', IS_WIN ? 'bos_tests.exe' : 'bos_tests');
 const EXAMPLES_DIR = path.join(ROOT_DIR, 'examples');
 const DOCS_DIR = path.join(ROOT_DIR, 'docs');
 const WORKSPACE_DIR = path.join(ROOT_DIR, 'workspace');
-const SANDBOX_DIR = '/tmp/bos_sandbox';
-const RUNS_DIR = '/tmp/bos_runs';
+const SANDBOX_DIR = path.join(os.tmpdir(), 'bos_sandbox');
+const RUNS_DIR = path.join(os.tmpdir(), 'bos_runs');
+
+function killChildProcess(child: ChildProcess) {
+  try {
+    if (IS_WIN) {
+      child.kill();
+    } else {
+      child.kill('SIGKILL');
+    }
+  } catch {
+    // ignore
+  }
+}
 
 function ensureExecutable(binPath: string): boolean {
   if (!fs.existsSync(binPath)) return false;
+  if (IS_WIN) return true;
   try {
     fs.accessSync(binPath, fs.constants.X_OK);
     return true;
@@ -39,13 +54,41 @@ function ensureBinariesReady(): boolean {
   if (ensureExecutable(BOS_BIN) && ensureExecutable(BOS_TESTS_BIN)) {
     return true;
   }
-  try {
-    execFileSync('make', ['test'], { cwd: ROOT_DIR, stdio: 'pipe' });
-  } catch {
+  if (IS_WIN) {
     try {
-      execFileSync('make', [], { cwd: ROOT_DIR, stdio: 'pipe' });
+      execFileSync('cmd.exe', ['/c', 'build.bat', 'test'], {
+        cwd: ROOT_DIR,
+        stdio: 'pipe',
+        timeout: 60000,
+      });
     } catch {
-      return false;
+      try {
+        execFileSync('cmd.exe', ['/c', 'build.bat'], {
+          cwd: ROOT_DIR,
+          stdio: 'pipe',
+          timeout: 60000,
+        });
+      } catch {
+        return false;
+      }
+    }
+    return ensureExecutable(BOS_BIN);
+  }
+
+  const commands: Array<[string, string[]]> = [
+    ['make', ['test']],
+    ['make', []],
+    ['bash', ['build.sh', 'test']],
+    ['bash', ['build.sh']],
+  ];
+  for (const [cmd, args] of commands) {
+    try {
+      execFileSync(cmd, args, { cwd: ROOT_DIR, stdio: 'pipe', timeout: 60000 });
+      if (ensureExecutable(BOS_BIN) && ensureExecutable(BOS_TESTS_BIN)) {
+        return true;
+      }
+    } catch {
+      // try next build command
     }
   }
   return ensureExecutable(BOS_BIN);
@@ -106,7 +149,7 @@ function runBinary(
 
     const timer = setTimeout(() => {
       timedOut = true;
-      child.kill('SIGKILL');
+      killChildProcess(child);
     }, timeoutMs);
 
     child.stdout.on('data', (chunk: Buffer) => {
@@ -223,7 +266,7 @@ async function startServer() {
     res.send(fs.readFileSync(filePath, 'utf8'));
   });
 
-  // Download standalone C++17 BOS compiler + workspace project ZIP archive
+  // Download complete Local BOS Studio IDE + C++17 compiler ZIP archive
   app.get('/api/project/download', (req, res) => {
     const candidates = [
       'compiler',
@@ -231,6 +274,18 @@ async function startServer() {
       'examples',
       'docs',
       'workspace',
+      'vscode-extension',
+      'src',
+      'public',
+      'server.ts',
+      'index.html',
+      'package.json',
+      'package-lock.json',
+      'tsconfig.json',
+      'vite.config.ts',
+      'metadata.json',
+      'pokreni-ide.bat',
+      'pokreni-ide.sh',
       'Makefile',
       'build.bat',
       'build.sh',
@@ -243,23 +298,55 @@ async function startServer() {
       return res.status(404).json({ ok: false, error: 'Izvorni kod projekta nije pronađen.' });
     }
 
-    const zipName = `bos-projekat-${crypto.randomBytes(6).toString('hex')}.zip`;
+    const zipName = `bos-lokalni-ide-${crypto.randomBytes(6).toString('hex')}.zip`;
     const zipPath = path.join(RUNS_DIR, zipName);
     fs.mkdirSync(RUNS_DIR, { recursive: true });
+
+    const sendZipBuffer = (zipBuf: Buffer | null, errOut: string) => {
+      if (!zipBuf || zipBuf.length < 4 || zipBuf[0] !== 0x50 || zipBuf[1] !== 0x4b) {
+        if (!res.headersSent) {
+          res.status(500).json({
+            ok: false,
+            error: errOut ? `Greška pri kreiranju ZIP arhive: ${errOut}` : 'Greška pri kreiranju ZIP arhive.',
+          });
+        }
+        return;
+      }
+
+      if (req.query?.format === 'base64') {
+        res.setHeader('Cache-Control', 'no-store');
+        return res.json({
+          ok: true,
+          filename: 'bos-lokalni-ide.zip',
+          size: zipBuf.length,
+          zipBase64: zipBuf.toString('base64'),
+        });
+      }
+
+      res.setHeader('Content-Type', 'application/zip');
+      res.setHeader('Content-Disposition', 'attachment; filename="bos-lokalni-ide.zip"');
+      res.setHeader('Content-Length', String(zipBuf.length));
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(200).send(zipBuf);
+    };
 
     const pyScript = `
 import os, sys, zipfile
 root = sys.argv[1]
 out_zip = sys.argv[2]
 entries = sys.argv[3:]
+skip_dirs = {'node_modules', 'dist', 'build', 'bin', '.git', '__pycache__'}
 with zipfile.ZipFile(out_zip, 'w', compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
     for entry in entries:
         full = os.path.join(root, entry)
         if os.path.isfile(full):
             zf.write(full, entry)
         elif os.path.isdir(full):
-            for dirpath, _, filenames in os.walk(full):
+            for dirpath, dirnames, filenames in os.walk(full):
+                dirnames[:] = sorted([d for d in dirnames if d not in skip_dirs])
                 for fn in sorted(filenames):
+                    if fn.endswith('.bosb') or fn == '.DS_Store':
+                        continue
                     fp = os.path.join(dirpath, fn)
                     rel = os.path.relpath(fp, root).replace(os.sep, '/')
                     zf.write(fp, rel)
@@ -277,6 +364,56 @@ with zipfile.ZipFile(out_zip, 'w', compression=zipfile.ZIP_DEFLATED, compresslev
     });
 
     zipProc.on('error', () => {
+      if (IS_WIN) {
+        const stageDir = path.join(RUNS_DIR, `stage-${crypto.randomBytes(4).toString('hex')}`);
+        try {
+          fs.mkdirSync(stageDir, { recursive: true });
+          const skipDirs = new Set(['node_modules', 'dist', 'build', 'bin', '.git', '__pycache__']);
+          const copyFiltered = (src: string, dst: string) => {
+            const st = fs.statSync(src);
+            if (st.isFile()) {
+              if (!src.endsWith('.bosb')) {
+                fs.mkdirSync(path.dirname(dst), { recursive: true });
+                fs.copyFileSync(src, dst);
+              }
+            } else if (st.isDirectory()) {
+              const base = path.basename(src);
+              if (skipDirs.has(base)) return;
+              fs.mkdirSync(dst, { recursive: true });
+              for (const name of fs.readdirSync(src)) {
+                copyFiltered(path.join(src, name), path.join(dst, name));
+              }
+            }
+          };
+          for (const entry of existing) {
+            copyFiltered(path.join(ROOT_DIR, entry), path.join(stageDir, entry));
+          }
+          execFileSync(
+            'powershell.exe',
+            [
+              '-NoProfile',
+              '-Command',
+              `Compress-Archive -Path '${stageDir.replace(/'/g, "''")}\\*' -DestinationPath '${zipPath.replace(/'/g, "''")}' -Force`,
+            ],
+            { stdio: 'pipe', timeout: 30000 }
+          );
+          const zipBuf = fs.existsSync(zipPath) ? fs.readFileSync(zipPath) : null;
+          fs.rmSync(zipPath, { force: true });
+          fs.rmSync(stageDir, { recursive: true, force: true });
+          sendZipBuffer(zipBuf, '');
+          return;
+        } catch (psErr) {
+          fs.rmSync(zipPath, { force: true });
+          fs.rmSync(stageDir, { recursive: true, force: true });
+          if (!res.headersSent) {
+            res.status(500).json({
+              ok: false,
+              error: `Greška pri pakovanju ZIP arhive: ${psErr instanceof Error ? psErr.message : String(psErr)}`,
+            });
+          }
+          return;
+        }
+      }
       fs.rmSync(zipPath, { force: true });
       if (!res.headersSent) {
         res.status(500).json({ ok: false, error: 'Greška pri pakovanju ZIP arhive projekta.' });
@@ -292,32 +429,7 @@ with zipfile.ZipFile(out_zip, 'w', compression=zipfile.ZIP_DEFLATED, compresslev
       } finally {
         fs.rmSync(zipPath, { force: true });
       }
-
-      if (!zipBuf || zipBuf.length < 4 || zipBuf[0] !== 0x50 || zipBuf[1] !== 0x4b) {
-        if (!res.headersSent) {
-          res.status(500).json({
-            ok: false,
-            error: errOut ? `Greška pri kreiranju ZIP arhive: ${errOut}` : 'Greška pri kreiranju ZIP arhive.',
-          });
-        }
-        return;
-      }
-
-      if (req.query?.format === 'base64') {
-        res.setHeader('Cache-Control', 'no-store');
-        return res.json({
-          ok: true,
-          filename: 'bos-projekat.zip',
-          size: zipBuf.length,
-          zipBase64: zipBuf.toString('base64'),
-        });
-      }
-
-      res.setHeader('Content-Type', 'application/zip');
-      res.setHeader('Content-Disposition', 'attachment; filename="bos-projekat.zip"');
-      res.setHeader('Content-Length', String(zipBuf.length));
-      res.setHeader('Cache-Control', 'no-store');
-      res.status(200).send(zipBuf);
+      sendZipBuffer(zipBuf, errOut);
     });
   });
 
@@ -331,7 +443,7 @@ with zipfile.ZipFile(out_zip, 'w', compression=zipfile.ZIP_DEFLATED, compresslev
     }
 
     // Ensure compiled bundle out/extension.js is present and up-to-date
-    const esbuildBin = path.join(ROOT_DIR, 'node_modules', '.bin', 'esbuild');
+    const esbuildBin = path.join(ROOT_DIR, 'node_modules', '.bin', IS_WIN ? 'esbuild.cmd' : 'esbuild');
     try {
       const needsBuild =
         !fs.existsSync(outJs) ||
@@ -347,7 +459,7 @@ with zipfile.ZipFile(out_zip, 'w', compression=zipfile.ZIP_DEFLATED, compresslev
             '--external:vscode',
             `--outfile=${outJs}`,
           ],
-          { cwd: ROOT_DIR, stdio: 'pipe' }
+          { cwd: ROOT_DIR, stdio: 'pipe', shell: IS_WIN }
         );
       }
     } catch (err) {
@@ -484,7 +596,7 @@ with zipfile.ZipFile(out_vsix, 'w', compression=zipfile.ZIP_DEFLATED, compressle
       return res.status(400).json({
         ok: false,
         command: 'pokreni',
-        backend: 'BOS Bytecode VM v0.1 (.bosb)',
+        backend: 'BOS Bytecode VM v0.2 (.bosb)',
         elapsedMs: 0,
         stepsExecuted: 0,
         output: '',
@@ -501,7 +613,7 @@ with zipfile.ZipFile(out_vsix, 'w', compression=zipfile.ZIP_DEFLATED, compressle
       return res.status(503).json({
         ok: false,
         command: action,
-        backend: 'BOS Bytecode VM v0.1 (.bosb)',
+        backend: 'BOS Bytecode VM v0.2 (.bosb)',
         elapsedMs: 0,
         stepsExecuted: 0,
         output: '',
@@ -527,7 +639,7 @@ with zipfile.ZipFile(out_vsix, 'w', compression=zipfile.ZIP_DEFLATED, compressle
 
     try {
       fs.writeFileSync(srcPath, code, 'utf8');
-      const args = [action, srcPath, '--json', '--sandbox-dir', SANDBOX_DIR];
+      const args = [action, srcPath, '--json', '--module-dir', WORKSPACE_DIR, '--sandbox-dir', SANDBOX_DIR];
       if (action === 'prevedi') {
         args.push('-o', outPath);
       }
@@ -537,7 +649,7 @@ with zipfile.ZipFile(out_vsix, 'w', compression=zipfile.ZIP_DEFLATED, compressle
         return res.json({
           ok: false,
           command: action,
-          backend: 'BOS Bytecode VM v0.1 (.bosb)',
+          backend: 'BOS Bytecode VM v0.2 (.bosb)',
           elapsedMs: 6000,
           stepsExecuted: 0,
           output: '',
@@ -567,7 +679,7 @@ with zipfile.ZipFile(out_vsix, 'w', compression=zipfile.ZIP_DEFLATED, compressle
         return res.status(500).json({
           ok: false,
           command: action,
-          backend: 'BOS Bytecode VM v0.1 (.bosb)',
+          backend: 'BOS Bytecode VM v0.2 (.bosb)',
           elapsedMs: 0,
           stepsExecuted: 0,
           output: '',
@@ -582,16 +694,26 @@ with zipfile.ZipFile(out_vsix, 'w', compression=zipfile.ZIP_DEFLATED, compressle
         });
       }
 
-      // Normalize temp path in diagnostics to the user's logical filename
+      // Normalize temp and workspace paths in diagnostics while keeping imported module names
+      const workspacePrefix = path.resolve(WORKSPACE_DIR) + path.sep;
       if (Array.isArray(parsed.diagnostics)) {
-        parsed.diagnostics = parsed.diagnostics.map((d: Record<string, unknown>) => ({
-          ...d,
-          file: safeDisplayName,
-          formatted:
-            typeof d.formatted === 'string'
-              ? d.formatted.split(srcPath).join(safeDisplayName)
-              : d.formatted,
-        }));
+        parsed.diagnostics = parsed.diagnostics.map((d: Record<string, unknown>) => {
+          const rawFile = typeof d.file === 'string' ? d.file : safeDisplayName;
+          const displayFile =
+            rawFile === srcPath ? safeDisplayName : path.basename(rawFile) || safeDisplayName;
+          return {
+            ...d,
+            file: displayFile,
+            formatted:
+              typeof d.formatted === 'string'
+                ? d.formatted
+                    .split(srcPath)
+                    .join(safeDisplayName)
+                    .split(workspacePrefix)
+                    .join('')
+                : d.formatted,
+          };
+        });
       }
       if (typeof parsed.compileNote === 'string') {
         parsed.compileNote = parsed.compileNote
@@ -634,6 +756,7 @@ with zipfile.ZipFile(out_vsix, 'w', compression=zipfile.ZIP_DEFLATED, compressle
     child: ChildProcess;
     isDebug: boolean;
     debugPipe: Writable | null;
+    debugCmdPath: string | null;
     events: Array<{ event: string; data: unknown }>;
     listeners: Set<express.Response>;
     finished: boolean;
@@ -664,15 +787,11 @@ with zipfile.ZipFile(out_vsix, 'w', compression=zipfile.ZIP_DEFLATED, compressle
     if (session.finished) return;
     session.timeoutHandle = setTimeout(() => {
       if (session.finished) return;
-      try {
-        session.child.kill('SIGKILL');
-      } catch {
-        // ignore
-      }
+      killChildProcess(session.child);
       emitSessionEvent(session, 'done', {
         ok: false,
         command: 'pokreni',
-        backend: 'BOS Bytecode VM v0.1 (.bosb)',
+        backend: 'BOS Bytecode VM v0.2 (.bosb)',
         elapsedMs: ms,
         stepsExecuted: 0,
         ast: '',
@@ -724,21 +843,31 @@ with zipfile.ZipFile(out_vsix, 'w', compression=zipfile.ZIP_DEFLATED, compressle
     session: InteractiveSession,
     obj: Record<string, unknown>
   ): Record<string, unknown> {
+    const workspacePrefix = path.resolve(WORKSPACE_DIR) + path.sep;
     if (typeof obj.ast === 'string') {
-      obj.ast = obj.ast.split(session.srcPath).join(session.safeDisplayName);
+      obj.ast = obj.ast.split(session.srcPath).join(session.safeDisplayName).split(workspacePrefix).join('');
     }
     if (typeof obj.ir === 'string') {
-      obj.ir = obj.ir.split(session.srcPath).join(session.safeDisplayName);
+      obj.ir = obj.ir.split(session.srcPath).join(session.safeDisplayName).split(workspacePrefix).join('');
     }
     if (Array.isArray(obj.diagnostics)) {
-      obj.diagnostics = obj.diagnostics.map((d: Record<string, unknown>) => ({
-        ...d,
-        file: session.safeDisplayName,
-        formatted:
-          typeof d.formatted === 'string'
-            ? d.formatted.split(session.srcPath).join(session.safeDisplayName)
-            : d.formatted,
-      }));
+      obj.diagnostics = obj.diagnostics.map((d: Record<string, unknown>) => {
+        const rawFile = typeof d.file === 'string' ? d.file : session.safeDisplayName;
+        const displayFile =
+          rawFile === session.srcPath ? session.safeDisplayName : path.basename(rawFile) || session.safeDisplayName;
+        return {
+          ...d,
+          file: displayFile,
+          formatted:
+            typeof d.formatted === 'string'
+              ? d.formatted
+                  .split(session.srcPath)
+                  .join(session.safeDisplayName)
+                  .split(workspacePrefix)
+                  .join('')
+              : d.formatted,
+        };
+      });
     }
     return obj;
   }
@@ -768,9 +897,16 @@ with zipfile.ZipFile(out_vsix, 'w', compression=zipfile.ZIP_DEFLATED, compressle
     fs.writeFileSync(srcPath, code, 'utf8');
 
     ensureExecutable(BOS_BIN);
-    const args = ['pokreni', srcPath, isDebug ? '--debug-ide' : '--interactive-ide', '--sandbox-dir', SANDBOX_DIR];
+    const args = ['pokreni', srcPath, isDebug ? '--debug-ide' : '--interactive-ide', '--module-dir', WORKSPACE_DIR, '--sandbox-dir', SANDBOX_DIR];
+    let debugCmdPath: string | null = null;
     if (isDebug) {
-      args.push('--debug-fd', '3');
+      if (IS_WIN) {
+        debugCmdPath = path.join(runDir, 'debug-cmd.txt');
+        fs.writeFileSync(debugCmdPath, '', 'utf8');
+        args.push('--debug-cmd-file', debugCmdPath);
+      } else {
+        args.push('--debug-fd', '3');
+      }
       if (rawBps.length > 0) {
         args.push('--breakpoints', rawBps.join(','));
       }
@@ -781,11 +917,11 @@ with zipfile.ZipFile(out_vsix, 'w', compression=zipfile.ZIP_DEFLATED, compressle
 
     const child = spawn(BOS_BIN, args, {
       cwd: ROOT_DIR,
-      stdio: isDebug ? ['pipe', 'pipe', 'pipe', 'pipe'] : ['pipe', 'pipe', 'pipe'],
+      stdio: isDebug && !IS_WIN ? ['pipe', 'pipe', 'pipe', 'pipe'] : ['pipe', 'pipe', 'pipe'],
       shell: false,
     });
 
-    const debugPipe = isDebug && child.stdio[3] ? (child.stdio[3] as Writable) : null;
+    const debugPipe = isDebug && !IS_WIN && child.stdio[3] ? (child.stdio[3] as Writable) : null;
 
     const session: InteractiveSession = {
       id: sessionId,
@@ -795,6 +931,7 @@ with zipfile.ZipFile(out_vsix, 'w', compression=zipfile.ZIP_DEFLATED, compressle
       child,
       isDebug,
       debugPipe,
+      debugCmdPath,
       events: [],
       listeners: new Set(),
       finished: false,
@@ -981,16 +1118,23 @@ with zipfile.ZipFile(out_vsix, 'w', compression=zipfile.ZIP_DEFLATED, compressle
 
   app.post('/api/bos/session/:id/debug', (req, res) => {
     const session = interactiveSessions.get(req.params.id);
-    if (!session || session.finished || !session.debugPipe) {
+    if (!session || session.finished || (!session.debugPipe && !session.debugCmdPath)) {
       return res.status(404).json({ ok: false, error: 'Debug sesija nije aktivna.' });
     }
+    const writeDebugCmd = (line: string) => {
+      if (session.debugPipe) {
+        session.debugPipe.write(line, 'utf8');
+      } else if (session.debugCmdPath) {
+        fs.appendFileSync(session.debugCmdPath, line, 'utf8');
+      }
+    };
     const cmd = req.body?.command;
     if (cmd === 'breakpoints') {
       const bps: number[] = Array.isArray(req.body?.breakpoints)
         ? req.body.breakpoints.filter((n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n > 0)
         : [];
       try {
-        session.debugPipe.write(`bp:${bps.join(',')}\n`, 'utf8');
+        writeDebugCmd(`bp:${bps.join(',')}\n`);
         return res.json({ ok: true });
       } catch {
         return res.status(500).json({ ok: false, error: 'Greška pri slanju breakpointa.' });
@@ -1006,7 +1150,7 @@ with zipfile.ZipFile(out_vsix, 'w', compression=zipfile.ZIP_DEFLATED, compressle
       'Izvršavanje programa je prekinuto zbog vremenskog ograničenja (10s).'
     );
     try {
-      session.debugPipe.write(`${cmd}\n`, 'utf8');
+      writeDebugCmd(`${cmd}\n`);
       res.json({ ok: true });
     } catch {
       res.status(500).json({ ok: false, error: 'Greška pri slanju komande debuggeru.' });
@@ -1019,15 +1163,11 @@ with zipfile.ZipFile(out_vsix, 'w', compression=zipfile.ZIP_DEFLATED, compressle
       return res.json({ ok: true });
     }
     if (!session.finished) {
-      try {
-        session.child.kill('SIGKILL');
-      } catch {
-        // ignore
-      }
+      killChildProcess(session.child);
       emitSessionEvent(session, 'done', {
         ok: false,
         command: 'pokreni',
-        backend: 'BOS Bytecode VM v0.1 (.bosb)',
+        backend: 'BOS Bytecode VM v0.2 (.bosb)',
         elapsedMs: 0,
         stepsExecuted: 0,
         ast: '',
@@ -1099,7 +1239,7 @@ with zipfile.ZipFile(out_vsix, 'w', compression=zipfile.ZIP_DEFLATED, compressle
 
   const PORT = Number(process.env.PORT) || 3000;
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`BOS Studio server running on http://0.0.0.0:${PORT}`);
+    console.log(`BOS Studio lokalni IDE pokrenut na http://localhost:${PORT}`);
   });
 }
 

@@ -206,34 +206,45 @@ export default function DocsViewer({
           {docTab === 'cli' ? (
             <div className="space-y-6">
               <h1 className="text-2xl font-bold text-white tracking-tight">
-                Lokalno pokretanje kompajlera u terminalu i granice tipova
+                Lokalni BOS Studio IDE, CLI u terminalu i granice tipova
               </h1>
               <p className="text-sm text-slate-300 leading-relaxed">
-                BOS kompajler je napisan u čistom C++17 bez vanjskih biblioteka i gradi se pomoću{' '}
-                <code className="font-mono text-amber-300 bg-slate-800/80 px-1.5 py-0.5 rounded">g++</code> (nije obavezan{' '}
-                <code className="font-mono text-amber-300 bg-slate-800/80 px-1.5 py-0.5 rounded">make</code>).
-                Iz BOS Studio zaglavlja kliknite <strong className="text-slate-100">Preuzmi projekat (.zip)</strong> da preuzmete kompletan izvorni kod i lokalne primjere.
+                Kliknite <strong className="text-slate-100">Preuzmi lokalni IDE (.zip)</strong> u lijevom panelu da preuzmete kompletan{' '}
+                <strong className="text-slate-100">BOS Studio</strong> (editor sa bojanjem sintakse, interaktivni terminal, debugger, dokumentaciju, 27 testova i C++17 kompajler) za offline rad na Windows, Linux ili macOS računaru.
               </p>
 
               <div className="space-y-3">
-                <h2 className="text-base font-semibold text-white">1. Windows (CMD ili PowerShell, bez make komande)</h2>
+                <h2 className="text-base font-semibold text-white">1. Lokalni BOS Studio IDE (jedan klik na Windows / Linux / macOS)</h2>
                 <p className="text-xs text-slate-400 leading-relaxed">
-                  Ako nemate C++ kompajler, instalirajte MinGW/WinLibs <code className="font-mono text-slate-200">g++</code> u PowerShell-u:{' '}
-                  <code className="font-mono text-amber-300 bg-slate-800/80 px-1.5 py-0.5 rounded">winget install BrechtSanders.WinLibs.POSIX.UCRT</code> (zatim ponovo otvorite terminal).
-                  Raspakujte <code className="font-mono text-slate-200">bos-projekat.zip</code> i pokrenite priloženu skriptu:
+                  Preduslovi na računaru: <code className="font-mono text-slate-200">Node.js 20+</code> i C++17{' '}
+                  <code className="font-mono text-slate-200">g++</code> (na Windowsu:{' '}
+                  <code className="font-mono text-amber-300 bg-slate-800/80 px-1.5 py-0.5 rounded">winget install OpenJS.NodeJS.LTS</code> i{' '}
+                  <code className="font-mono text-amber-300 bg-slate-800/80 px-1.5 py-0.5 rounded">winget install BrechtSanders.WinLibs.POSIX.UCRT</code>).
+                  Raspakujte <code className="font-mono text-slate-200">bos-lokalni-ide.zip</code> i pokrenite skriptu — automatski gradi kompajler, instalira zavisnosti i otvara IDE na <code className="font-mono text-amber-300">http://localhost:3000</code>:
                 </p>
                 <pre className="p-4 rounded-lg bg-[#0E131F] border border-slate-800/90 font-mono text-xs text-slate-200 overflow-x-auto leading-relaxed">
-{`cd bos-projekat
+{`# Windows (dvoklik na pokreni-ide.bat ili u terminalu):
+pokreni-ide.bat
+
+# Linux / macOS:
+chmod +x pokreni-ide.sh && ./pokreni-ide.sh`}
+                </pre>
+              </div>
+
+              <div className="space-y-3">
+                <h2 className="text-base font-semibold text-white">2. Windows CLI (CMD ili PowerShell, bez make komande)</h2>
+                <pre className="p-4 rounded-lg bg-[#0E131F] border border-slate-800/90 font-mono text-xs text-slate-200 overflow-x-auto leading-relaxed">
+{`cd bos-lokalni-ide
 .\\build.bat                                   # Gradi bin\\bos.exe bez make komande
-.\\build.bat test                              # Gradi i pokreće svih 25 automatskih testova
+.\\build.bat test                              # Gradi i pokreće svih 27 automatskih testova
 .\\bin\\bos.exe pokreni examples\\dobrodosli.bos`}
                 </pre>
               </div>
 
               <div className="space-y-3">
-                <h2 className="text-base font-semibold text-white">2. Linux / macOS / WSL</h2>
+                <h2 className="text-base font-semibold text-white">3. Linux / macOS / WSL CLI</h2>
                 <pre className="p-4 rounded-lg bg-[#0E131F] border border-slate-800/90 font-mono text-xs text-slate-200 overflow-x-auto leading-relaxed">
-{`unzip bos-projekat.zip -d bos-projekat && cd bos-projekat
+{`unzip bos-lokalni-ide.zip -d bos-lokalni-ide && cd bos-lokalni-ide
 make              # Ili: bash build.sh (ako nemate make)
 make test         # Ili: bash build.sh test
 ./bin/bos pokreni examples/dobrodosli.bos       # Podržava direktni unos za 'učitaj'
@@ -244,7 +255,7 @@ make test         # Ili: bash build.sh test
               </div>
 
               <div className="space-y-3">
-                <h2 className="text-base font-semibold text-white">3. Visual Studio Code ekstenzija (.vsix)</h2>
+                <h2 className="text-base font-semibold text-white">4. Visual Studio Code ekstenzija (.vsix)</h2>
                 <p className="text-xs text-slate-400 leading-relaxed">
                   Kliknite <strong className="text-slate-100">VS Code ekstenzija (.vsix)</strong> u lijevom panelu da preuzmete{' '}
                   <code className="font-mono text-slate-200">bos-jezik-0.2.0.vsix</code>, zatim je instalirajte i povežite sa vašim lokalnim kompajlerom:
@@ -254,13 +265,13 @@ make test         # Ili: bash build.sh test
 code --install-extension bos-jezik-0.2.0.vsix
 
 # U VS Code postavkama (Ctrl+,) podesite "bos.compilerPath":
-#   Windows:     C:\\putanja\\do\\bos-projekat\\bin\\bos.exe
+#   Windows:     C:\\putanja\\do\\bos-lokalni-ide\\bin\\bos.exe
 #   Linux/macOS: ./bin/bos`}
                 </pre>
               </div>
 
               <div className="space-y-3">
-                <h2 className="text-base font-semibold text-white">4. Granice numeričkih tipova i preciznost</h2>
+                <h2 className="text-base font-semibold text-white">5. Granice numeričkih tipova i preciznost</h2>
                 <div className="overflow-x-auto rounded-lg border border-slate-800/90 bg-[#0E131F]">
                   <table className="w-full text-left border-collapse text-xs">
                     <thead>

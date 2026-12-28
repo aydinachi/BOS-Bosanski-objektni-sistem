@@ -44,12 +44,15 @@ const char* opCodeName(OpCode op) {
         case OpCode::NEG: return "NEG";
         case OpCode::NOT: return "NOT";
         case OpCode::CAST: return "CAST";
+        case OpCode::MATH_SQRT: return "MATH_SQRT";
+        case OpCode::MATH_POW: return "MATH_POW";
         case OpCode::EQ: return "EQ";
         case OpCode::NEQ: return "NEQ";
         case OpCode::LT: return "LT";
         case OpCode::LTE: return "LTE";
         case OpCode::GT: return "GT";
         case OpCode::GTE: return "GTE";
+        case OpCode::MATH_ABS: return "MATH_ABS";
         case OpCode::JUMP: return "JUMP";
         case OpCode::JUMP_IF_FALSE: return "JUMP_IF_FALSE";
         case OpCode::JUMP_IF_TRUE: return "JUMP_IF_TRUE";

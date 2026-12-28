@@ -3,11 +3,13 @@
 #include "diagnostics/diagnostic.hpp"
 #include "ir/ir_generator.hpp"
 #include "lexer/lexer.hpp"
+#include "modules/module_loader.hpp"
 #include "parser/parser.hpp"
 #include "semantic/analyzer.hpp"
 
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <sstream>
 #include <string>
@@ -859,6 +861,215 @@ ispisi decimalni("3.25") + 0.75
             if (!out.str().empty()) return "DebugAction::Stop je trebao zaustaviti program prije ispisa.";
         }
 
+        return "";
+    });
+
+    // 25. Parser constant folding & optimized math functions (koristi se, pow, sqrt, abs, min, max)
+    runTest("25. Optimizacija u parseru (constant folding) i brze funkcije pow/sqrt", []() -> std::string {
+        const std::string constSrc = R"BOS(
+koristi se matematika
+neka hipotenuza = sqrt(pow(3, 2) + pow(4, 2))
+neka stepenMat = matematika.stepen(2, 10)
+neka apsolut = abs(-42)
+neka najmanji = min(7, 3)
+neka najveci = max(7, 3)
+ispisi hipotenuza
+ispisi stepenMat
+ispisi apsolut
+ispisi najmanji
+ispisi najveci
+)BOS";
+        bos::DiagnosticEngine diag;
+        bos::Lexer lex(constSrc, "opt_const.bos", diag);
+        auto toks = lex.tokenize();
+        bos::Parser parser(toks, "opt_const.bos", diag);
+        auto prog = parser.parseProgram();
+        bos::SemanticAnalyzer sem(diag);
+        sem.analyze(prog);
+        if (diag.hasErrors()) return diag.formatAll();
+
+        bos::IRGenerator gen(sem.symbols(), diag);
+        auto mod = gen.generate(prog);
+        std::string irText = mod.disassemble();
+        if (irText.find("CALL_MODULE") != std::string::npos ||
+            irText.find("MATH_SQRT") != std::string::npos ||
+            irText.find("MATH_POW") != std::string::npos) {
+            return "Konstantni pozivi pow/sqrt trebali su biti optimizovani u parseru (foldirani):\n" + irText;
+        }
+
+        std::ostringstream out;
+        bos::VMOptions opts;
+        opts.output = &out;
+        bos::VirtualMachine vm(opts);
+        auto vmRes = vm.execute(mod, diag);
+        if (!vmRes.ok || out.str() != "5\n1024\n42\n3\n7\n") {
+            return "Pogrešan izlaz konstantne optimizacije: " + out.str();
+        }
+
+        // Dynamic runtime math calls must emit fast MATH_SQRT / MATH_POW / MATH_ABS opcodes
+        const std::string dynSrc = R"BOS(
+neka x = 81
+neka y = 3
+neka z = -19
+neka k = sqrt(x)
+neka p = pow(y, 4)
+neka a = abs(z)
+ispisi k
+ispisi p
+ispisi a
+)BOS";
+        bos::DiagnosticEngine dynDiag;
+        bos::Lexer dynLex(dynSrc, "opt_dyn.bos", dynDiag);
+        auto dynToks = dynLex.tokenize();
+        bos::Parser dynParser(dynToks, "opt_dyn.bos", dynDiag);
+        auto dynProg = dynParser.parseProgram();
+        bos::SemanticAnalyzer dynSem(dynDiag);
+        dynSem.analyze(dynProg);
+        if (dynDiag.hasErrors()) return dynDiag.formatAll();
+        bos::IRGenerator dynGen(dynSem.symbols(), dynDiag);
+        auto dynMod = dynGen.generate(dynProg);
+        std::string dynIr = dynMod.disassemble();
+        if (dynIr.find("MATH_SQRT") == std::string::npos ||
+            dynIr.find("MATH_POW") == std::string::npos ||
+            dynIr.find("MATH_ABS") == std::string::npos) {
+            return "Dinamički pozivi sqrt/pow/abs trebali su generisati brze opkodove:\n" + dynIr;
+        }
+        std::ostringstream dynOut;
+        bos::VMOptions dynOpts;
+        dynOpts.output = &dynOut;
+        bos::VirtualMachine dynVm(dynOpts);
+        auto dynVmRes = dynVm.execute(dynMod, dynDiag);
+        if (!dynVmRes.ok || dynOut.str() != "9\n81\n19\n") {
+            return "Pogrešan izlaz dinamičkih math opkodova: " + dynOut.str();
+        }
+
+        // User-defined function with same name must never be folded away by parser
+        const std::string shadowSrc = R"BOS(
+fn pow(a kao cijeli, b kao cijeli) vraća cijeli {
+    vrati a * 100 + b
+}
+ispisi pow(2, 5)
+)BOS";
+        auto shadowRes = compileAndRun(shadowSrc);
+        if (!shadowRes.executed || shadowRes.output != "205\n") {
+            return "Korisnička funkcija pow() ne smije biti nadjačana optimizatorom.";
+        }
+        return "";
+    });
+
+    // 26. User .bos modules (`koristi moj_fajl`), dedup, cycle detection, missing module, standalone .bosb
+    runTest("26. Korisnički .bos moduli (uvoz, dedup, ciklus i samostalni .bosb)", []() -> std::string {
+        auto tmpDir = fs::temp_directory_path() / "bos_module_test_v02";
+        fs::remove_all(tmpDir);
+        fs::create_directories(tmpDir);
+
+        auto writeFile = [&](const std::string& name, const std::string& content) {
+            std::ofstream out(tmpDir / name, std::ios::binary);
+            out << content;
+        };
+
+        auto runFromFile = [&](const std::string& mainName,
+                               const std::string& bosbOut = "") -> std::tuple<bool, std::string, std::string> {
+            std::string entry = (tmpDir / mainName).string();
+            std::ifstream in(entry, std::ios::binary);
+            std::ostringstream ss;
+            ss << in.rdbuf();
+            bos::DiagnosticEngine diag;
+            bos::Lexer lex(ss.str(), entry, diag);
+            auto toks = lex.tokenize();
+            bos::Parser parser(toks, entry, diag);
+            auto prog = parser.parseProgram();
+            bos::ModuleLoader::resolve(prog, entry, {}, diag);
+            if (!diag.hasErrors()) {
+                bos::SemanticAnalyzer sem(diag);
+                sem.analyze(prog);
+                if (!diag.hasErrors()) {
+                    bos::IRGenerator gen(sem.symbols(), diag);
+                    auto mod = gen.generate(prog);
+                    if (!bosbOut.empty()) {
+                        std::string werr;
+                        if (!bos::BytecodeFormat::writeToFile(mod, bosbOut, werr)) {
+                            return {false, "", werr};
+                        }
+                    }
+                    std::ostringstream out;
+                    bos::VMOptions opts;
+                    opts.output = &out;
+                    bos::VirtualMachine vm(opts);
+                    auto vmRes = vm.execute(mod, diag);
+                    if (!vmRes.ok) return {false, out.str(), diag.formatAll()};
+                    return {true, out.str(), ""};
+                }
+            }
+            return {false, "", diag.formatAll()};
+        };
+
+        // 26a. Valid import + `koristi se` + duplicate import + shared built-in module
+        writeFile("pomocni.bos", R"BOS(
+koristi matematika
+stalno FAKTOR kao cijeli = 3
+zapis Par {
+    a kao cijeli
+    b kao cijeli
+}
+fn pomnozi(x kao cijeli) vraća cijeli {
+    vrati x * FAKTOR + cijeli(sqrt(16))
+}
+)BOS");
+
+        writeFile("glavni.bos", R"BOS(
+koristi matematika
+koristi pomocni
+koristi se pomocni
+neka p = Par(2, 5)
+ispisi pomnozi(p.a + p.b)
+)BOS");
+
+        std::string bosbPath = (tmpDir / "glavni.bosb").string();
+        auto [ok1, out1, err1] = runFromFile("glavni.bos", bosbPath);
+        if (!ok1 || out1 != "25\n") {
+            fs::remove_all(tmpDir);
+            return "Ispravan uvoz modula nije uspio: out='" + out1 + "' err='" + err1 + "'";
+        }
+
+        // 26b. Delete source files and verify standalone .bosb still executes
+        fs::remove(tmpDir / "pomocni.bos");
+        fs::remove(tmpDir / "glavni.bos");
+        bos::BytecodeModule loadedMod;
+        std::string rerr;
+        if (!bos::BytecodeFormat::readFromFile(bosbPath, loadedMod, rerr)) {
+            fs::remove_all(tmpDir);
+            return "Učitavanje samostalnog .bosb fajla nije uspjelo: " + rerr;
+        }
+        bos::DiagnosticEngine bdiag;
+        std::ostringstream bout;
+        bos::VMOptions bopts;
+        bopts.output = &bout;
+        bos::VirtualMachine bvm(bopts);
+        auto bres = bvm.execute(loadedMod, bdiag);
+        if (!bres.ok || bout.str() != "25\n") {
+            fs::remove_all(tmpDir);
+            return "Samostalni .bosb nakon brisanja modula dao pogrešan izlaz: " + bout.str();
+        }
+
+        // 26c. Circular import detection (a.bos <-> b.bos)
+        writeFile("a.bos", "koristi b\nispisi 1\n");
+        writeFile("b.bos", "koristi a\nispisi 2\n");
+        auto [okCycle, outCycle, errCycle] = runFromFile("a.bos");
+        if (okCycle || errCycle.find("M002") == std::string::npos) {
+            fs::remove_all(tmpDir);
+            return "Kružni uvoz nije detektovan kodom M002: " + errCycle;
+        }
+
+        // 26d. Missing module diagnostic
+        writeFile("fali.bos", "koristi nepostojeci_modul\n");
+        auto [okMiss, outMiss, errMiss] = runFromFile("fali.bos");
+        if (okMiss || errMiss.find("S041") == std::string::npos) {
+            fs::remove_all(tmpDir);
+            return "Nedostajući modul nije prijavljen kodom S041: " + errMiss;
+        }
+
+        fs::remove_all(tmpDir);
         return "";
     });
 

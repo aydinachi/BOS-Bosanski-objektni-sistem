@@ -1,0 +1,877 @@
+// ============================================================================
+// BOS v0.2 — Sveobuhvatni sistem za testiranje jezika (878 linija koda)
+// Tema: Univerzitetsko-finansijski, algoritamski i naučno-računarski sistem
+// Pokriva: sintaksu (kraj i {}), fn/funkcija, ++/--, klase i nasljeđivanje,
+//          zapise, niz/lista/rjecnik, veliki_cijeli, dugi_decimalni,
+//          granice tipova, UTF-8 (č ć ž š đ), rekurziju, matrice,
+//          obradu grešaka (pokusaj/uhvati/baci), rad sa datotekama i testove.
+// ============================================================================
+
+koristi matematika
+koristi tekst
+koristi kolekcije
+koristi datoteke
+
+// ----------------------------------------------------------------------------
+// 1. GLOBALNE KONSTANTE I KONFIGURACIJA SISTEMA
+// ----------------------------------------------------------------------------
+stalno NAZIV_SISTEMA kao tekst = "BOS-CORE v0.2 — Integrisani Testni Sistem"
+stalno VERZIJA_SISTEMA kao tekst = "2.0.0-BOS"
+stalno STOPA_PDV kao decimalni = 0.17
+stalno GODISNJA_KAMATA kao dugi_decimalni = 0.045
+stalno MAX_POKUŠAJA kao cijeli = 5
+
+neka ukupnoTestova kao cijeli = 0
+neka prosloTestova kao cijeli = 0
+neka paloTestova kao cijeli = 0
+
+// ----------------------------------------------------------------------------
+// 2. POMOĆNE FUNKCIJE ZA AUTOMATSKU PROVJERU (ASSERTIONS)
+// ----------------------------------------------------------------------------
+fn zabiljeziTest(naziv kao tekst, uslov kao logički) vraća prazno {
+    ukupnoTestova++
+    ako uslov {
+        prosloTestova++
+        ispisi "  [PROŠAO] " + naziv
+    } inače {
+        paloTestova++
+        ispisi "  [PAO]    " + naziv
+    }
+}
+
+fn prikaziZaglavlje(naslov kao tekst) vraća prazno {
+    ispisi ""
+    ispisi "======================================================================"
+    ispisi "  " + tekst.veliko(naslov)
+    ispisi "======================================================================"
+}
+
+// ----------------------------------------------------------------------------
+// 3. STRUKTURE PODATAKA (ZAPISI)
+// ----------------------------------------------------------------------------
+zapis Artikal
+    sifra kao cijeli
+    naziv kao tekst
+    kategorija kao tekst
+    cijena kao decimalni
+    kolicina kao cijeli
+kraj
+
+zapis Transakcija
+    id kao cijeli
+    opis kao tekst
+    iznos kao decimalni
+    tip kao tekst
+kraj
+
+zapis Tacka2D
+    x kao decimalni
+    y kao decimalni
+kraj
+
+zapis IspitniRezultat
+    predmet kao tekst
+    bodovi kao cijeli
+    ocjena kao cijeli
+kraj
+
+// ----------------------------------------------------------------------------
+// 4. OBJEKTNO-ORIJENTISANA HIJERARHIJA: OSOBA -> ZAPOSLENIK / STUDENT
+// ----------------------------------------------------------------------------
+klasa Osoba
+    javno:
+        imePrezime kao tekst
+        grad kao tekst
+        godine kao cijeli
+
+        konstruktor(ime kao tekst, gradStanovanja kao tekst, starost kao cijeli)
+            ovaj.imePrezime = ime
+            ovaj.grad = gradStanovanja
+            ovaj.godine = starost
+        kraj
+
+        funkcija identifikacija() vraća tekst
+            vrati imePrezime + " (" + grad + ", " + godine + " god.)"
+        kraj
+
+        funkcija jePunoljetna() vraća logički
+            vrati godine >= 18
+        kraj
+kraj
+
+klasa Zaposlenik nasljeduje Osoba
+    javno:
+        pozicija kao tekst
+        stazGodina kao cijeli
+
+        konstruktor(ime kao tekst, gradStanovanja kao tekst, starost kao cijeli, radnoMjesto kao tekst, osnovnaPlaca kao decimalni, staz kao cijeli)
+            imePrezime = ime
+            grad = gradStanovanja
+            godine = starost
+            pozicija = radnoMjesto
+            stazGodina = staz
+            plata = osnovnaPlaca
+            projekti = 0
+        kraj
+
+        funkcija dodajProjekat() vraća prazno
+            projekti++
+        kraj
+
+        funkcija uvecajStaz(godineDodatka kao cijeli) vraća prazno
+            ako godineDodatka > 0 onda
+                stazGodina += godineDodatka
+            kraj
+        kraj
+
+        funkcija izracunajNetoPlatu() vraća decimalni
+            neka bonusStaz kao decimalni = plata * (0.015 * stazGodina)
+            neka bonusProjekti kao decimalni = projekti * 120.0
+            vrati plata + bonusStaz + bonusProjekti
+        kraj
+
+        funkcija kartica() vraća tekst
+            vrati "[Zaposlenik] " + identifikacija() + " | Pozicija: " + pozicija + " | Projekti: " + projekti + " | Neto plata: " + izracunajNetoPlatu() + " KM"
+        kraj
+
+    privatno:
+        plata kao decimalni
+        projekti kao cijeli
+kraj
+
+klasa Student nasljeduje Osoba
+    javno:
+        brojIndeksa kao tekst
+        smjer kao tekst
+
+        konstruktor(ime kao tekst, gradStanovanja kao tekst, starost kao cijeli, indeks kao tekst, studijskiSmjer kao tekst)
+            imePrezime = ime
+            grad = gradStanovanja
+            godine = starost
+            brojIndeksa = indeks
+            smjer = studijskiSmjer
+            polozeniIspiti = []
+        kraj
+
+        funkcija dodajIspit(predmet kao tekst, bodovi kao cijeli) vraća prazno
+            ako bodovi < 0 ili bodovi > 100 onda
+                baci "Neispravan broj bodova za predmet '" + predmet + "': " + bodovi
+            kraj
+            neka ocjena kao cijeli = 5
+            ako bodovi >= 95 onda
+                ocjena = 10
+            inače ako bodovi >= 85 onda
+                ocjena = 9
+            inače ako bodovi >= 75 onda
+                ocjena = 8
+            inače ako bodovi >= 65 onda
+                ocjena = 7
+            inače ako bodovi >= 55 onda
+                ocjena = 6
+            kraj
+            neka zapisIspit = IspitniRezultat(predmet, bodovi, ocjena)
+            polozeniIspiti.dodaj(zapisIspit)
+        kraj
+
+        funkcija brojIspita() vraća cijeli
+            vrati polozeniIspiti.velicina()
+        kraj
+
+        funkcija izracunajProsjek() vraća decimalni
+            ako polozeniIspiti.velicina() == 0 onda
+                vrati 0.0
+            kraj
+            neka zbir kao cijeli = 0
+            neka validnih kao cijeli = 0
+            za svaki ispit u polozeniIspiti
+                ako ispit.ocjena >= 6 onda
+                    zbir += ispit.ocjena
+                    validnih++
+                kraj
+            kraj
+            ako validnih == 0 onda
+                vrati 0.0
+            kraj
+            vrati decimalni(zbir) / decimalni(validnih)
+        kraj
+
+        funkcija ostvarujeStipendiju() vraća logički
+            vrati izracunajProsjek() >= 8.5 i brojIspita() >= 3
+        kraj
+
+        funkcija profil() vraća tekst
+            neka statusStip = "Ne"
+            ako ostvarujeStipendiju() onda
+                statusStip = "Da"
+            kraj
+            vrati "[Student #" + brojIndeksa + "] " + identifikacija() + " | Smjer: " + smjer + " | Prosjek: " + izracunajProsjek() + " | Stipendija: " + statusStip
+        kraj
+
+    privatno:
+        polozeniIspiti kao lista<IspitniRezultat>
+kraj
+
+// ----------------------------------------------------------------------------
+// 5. BANKOVNI RAČUN SA ENKAPSULACIJOM, ISTORIJOM I OBRADOM GREŠAKA
+// ----------------------------------------------------------------------------
+klasa BankovniRacun
+    javno:
+        vlasnik kao tekst
+        brojRacuna kao tekst
+
+        konstruktor(imeVlasnika kao tekst, racun kao tekst, pocetniSaldo kao decimalni)
+            vlasnik = imeVlasnika
+            brojRacuna = racun
+            saldo = pocetniSaldo
+            sljedeciId = 1
+            historija = []
+            ako pocetniSaldo > 0.0 onda
+                historija.dodaj(Transakcija(sljedeciId, "Početni polog", pocetniSaldo, "UPLATA"))
+                sljedeciId++
+            kraj
+        kraj
+
+        funkcija dohvatiSaldo() vraća decimalni
+            vrati saldo
+        kraj
+
+        funkcija uplati(iznos kao decimalni, opis kao tekst) vraća prazno
+            ako iznos <= 0.0 onda
+                baci "Iznos uplate mora biti pozitivan (dobijeno " + iznos + ")."
+            kraj
+            saldo += iznos
+            historija.dodaj(Transakcija(sljedeciId, opis, iznos, "UPLATA"))
+            sljedeciId++
+        kraj
+
+        funkcija isplati(iznos kao decimalni, opis kao tekst) vraća prazno
+            ako iznos <= 0.0 onda
+                baci "Iznos isplate mora biti pozitivan."
+            kraj
+            ako iznos > saldo onda
+                baci "Nedovoljno sredstava na računu '" + brojRacuna + "' (traženo " + iznos + ", dostupno " + saldo + ")."
+            kraj
+            saldo -= iznos
+            historija.dodaj(Transakcija(sljedeciId, opis, iznos, "ISPLATA"))
+            sljedeciId++
+        kraj
+
+        funkcija obracunajKamatu(godina kao cijeli) vraća dugi_decimalni
+            neka faktor kao dugi_decimalni = 1.0 + GODISNJA_KAMATA
+            neka buduciIznos kao dugi_decimalni = dugi_decimalni(saldo) * matematika.stepen(faktor, dugi_decimalni(godina))
+            vrati buduciIznos
+        kraj
+
+        funkcija brojTransakcija() vraća cijeli
+            vrati historija.velicina()
+        kraj
+
+        funkcija ispisiIzvod() vraća prazno
+            ispisi "  Izvod računa " + brojRacuna + " (" + vlasnik + "):"
+            za svaki tr u historija
+                ispisi "    #" + tr.id + " [" + tr.tip + "] " + tr.opis + " -> " + tr.iznos + " KM"
+            kraj
+            ispisi "  Trenutni saldo: " + saldo + " KM"
+        kraj
+
+    privatno:
+        saldo kao decimalni
+        sljedeciId kao cijeli
+        historija kao lista<Transakcija>
+kraj
+
+// ----------------------------------------------------------------------------
+// 6. SKLADIŠTE I UPRAVLJANJE ZALIHAMA
+// ----------------------------------------------------------------------------
+klasa Skladiste
+    javno:
+        naziv kao tekst
+
+        konstruktor(imeSkladista kao tekst)
+            naziv = imeSkladista
+            artikli = []
+        kraj
+
+        funkcija dodajArtikal(art kao Artikal) vraća prazno
+            artikli.dodaj(art)
+        kraj
+
+        funkcija ukupnaVrijednostBezPdv() vraća decimalni
+            neka suma kao decimalni = 0.0
+            za svaki a u artikli
+                suma += a.cijena * decimalni(a.kolicina)
+            kraj
+            vrati suma
+        kraj
+
+        funkcija ukupnaVrijednostSaPdv() vraća decimalni
+            vrati ukupnaVrijednostBezPdv() * (1.0 + STOPA_PDV)
+        kraj
+
+        funkcija pronadjiNajskuplji() vraća tekst
+            ako artikli.velicina() == 0 onda
+                vrati "Prazno skladište"
+            kraj
+            neka najbolji = artikli[0]
+            za svaki a u artikli
+                ako a.cijena > najbolji.cijena onda
+                    najbolji = a
+                kraj
+            kraj
+            vrati najbolji.naziv + " (" + najbolji.cijena + " KM)"
+        kraj
+
+        funkcija brojKriticnihZaliha(prag kao cijeli) vraća cijeli
+            neka brojac kao cijeli = 0
+            za svaki a u artikli
+                ako a.kolicina <= prag onda
+                    brojac++
+                kraj
+            kraj
+            vrati brojac
+        kraj
+
+        funkcija primijeniPopustZaKategoriju(kat kao tekst, procenat kao decimalni) vraća cijeli
+            neka izmijenjeno kao cijeli = 0
+            ponavljaj i od 0 do artikli.velicina() - 1
+                neka a = artikli[i]
+                ako a.kategorija == kat onda
+                    a.cijena = a.cijena * (1.0 - procenat)
+                    artikli[i] = a
+                    izmijenjeno++
+                kraj
+            kraj
+            vrati izmijenjeno
+        kraj
+
+        funkcija brojArtikala() vraća cijeli
+            vrati artikli.velicina()
+        kraj
+
+    privatno:
+        artikli kao lista<Artikal>
+kraj
+
+// ----------------------------------------------------------------------------
+// 7. ALGORITMI NAD NIZOVIMA I MATRICAMA (SORTIRANJE, PRETRAGA, SITO, MATRICE)
+// ----------------------------------------------------------------------------
+fn sortirajNiz(podaci kao niz<cijeli>) vraća niz<cijeli> {
+    neka n kao cijeli = podaci.velicina()
+    ponavljaj i od 0 do n - 2 {
+        neka minIdx kao cijeli = i
+        neka j kao cijeli = i + 1
+        dok j < n {
+            ako podaci[j] < podaci[minIdx] {
+                minIdx = j
+            }
+            j++
+        }
+        ako minIdx != i {
+            neka priv = podaci[i]
+            podaci[i] = podaci[minIdx]
+            podaci[minIdx] = priv
+        }
+    }
+    vrati podaci
+}
+
+fn binarnaPretraga(sortirani kao niz<cijeli>, cilj kao cijeli) vraća cijeli {
+    neka lijevo kao cijeli = 0
+    neka desno kao cijeli = sortirani.velicina() - 1
+    dok lijevo <= desno {
+        neka sredina kao cijeli = lijevo + (desno - lijevo) / 2
+        ako sortirani[sredina] == cilj {
+            vrati sredina
+        } inače ako sortirani[sredina] < cilj {
+            lijevo = sredina + 1
+        } inače {
+            desno = sredina - 1
+        }
+    }
+    vrati -1
+}
+
+fn eratostenovoSito(granica kao cijeli) vraća lista<cijeli> {
+    neka jeProst kao lista<logički> = []
+    ponavljaj i od 0 do granica {
+        jeProst.dodaj(tačno)
+    }
+    ako granica >= 0 {
+        jeProst[0] = netačno
+    }
+    ako granica >= 1 {
+        jeProst[1] = netačno
+    }
+    neka p kao cijeli = 2
+    dok p * p <= granica {
+        ako jeProst[p] {
+            neka k kao cijeli = p * p
+            dok k <= granica {
+                jeProst[k] = netačno
+                k += p
+            }
+        }
+        p++
+    }
+    neka prosti kao lista<cijeli> = []
+    ponavljaj x od 2 do granica {
+        ako jeProst[x] {
+            prosti.dodaj(x)
+        }
+    }
+    vrati prosti
+}
+
+fn statistikaNiza(podaci kao niz<cijeli>) vraća rjecnik<tekst, decimalni> {
+    neka n kao cijeli = podaci.velicina()
+    neka suma kao decimalni = 0.0
+    neka minV kao cijeli = podaci[0]
+    neka maxV kao cijeli = podaci[0]
+
+    za svaki v u podaci {
+        suma += decimalni(v)
+        ako v < minV {
+            minV = v
+        }
+        ako v > maxV {
+            maxV = v
+        }
+    }
+
+    neka prosjek kao decimalni = suma / decimalni(n)
+    neka sumaKvadrata kao decimalni = 0.0
+    za svaki v u podaci {
+        neka diff kao decimalni = decimalni(v) - prosjek
+        sumaKvadrata += diff * diff
+    }
+
+    neka varijansa kao decimalni = sumaKvadrata / decimalni(n)
+    neka stdDev kao decimalni = matematika.korijen(varijansa)
+
+    neka rez kao rjecnik<tekst, decimalni> = {
+        "minimum": decimalni(minV),
+        "maksimum": decimalni(maxV),
+        "prosjek": prosjek,
+        "varijansa": varijansa,
+        "stdDev": stdDev
+    }
+    vrati rez
+}
+
+fn pomnoziMatrice(a kao lista<lista<cijeli>>, b kao lista<lista<cijeli>>) vraća lista<lista<cijeli>> {
+    neka redoviA kao cijeli = a.velicina()
+    neka koloneA kao cijeli = a[0].velicina()
+    neka koloneB kao cijeli = b[0].velicina()
+    neka rezultat kao lista<lista<cijeli>> = []
+
+    ponavljaj i od 0 do redoviA - 1 {
+        neka red kao lista<cijeli> = []
+        ponavljaj j od 0 do koloneB - 1 {
+            neka akum kao cijeli = 0
+            ponavljaj k od 0 do koloneA - 1 {
+                akum += a[i][k] * b[k][j]
+            }
+            red.dodaj(akum)
+        }
+        rezultat.dodaj(red)
+    }
+    vrati rezultat
+}
+
+fn tragMatrice(m kao lista<lista<cijeli>>) vraća cijeli {
+    neka trag kao cijeli = 0
+    ponavljaj i od 0 do m.velicina() - 1 {
+        trag += m[i][i]
+    }
+    vrati trag
+}
+
+fn udaljenostTacaka(t1 kao Tacka2D, t2 kao Tacka2D) vraća decimalni {
+    neka dx kao decimalni = t2.x - t1.x
+    neka dy kao decimalni = t2.y - t1.y
+    vrati matematika.korijen(dx * dx + dy * dy)
+}
+
+// ----------------------------------------------------------------------------
+// 8. VELIKI BROJEVI (BIGINT), KRIPTOGRAFIJA I VISOKA PRECIZNOST
+// ----------------------------------------------------------------------------
+fn rekurzivniFaktorijel(n kao cijeli) vraća veliki_cijeli {
+    ako n <= 1 {
+        vrati veliki_cijeli(1)
+    }
+    vrati veliki_cijeli(n) * rekurzivniFaktorijel(n - 1)
+}
+
+fn iterativniFibonacci(n kao cijeli) vraća veliki_cijeli {
+    ako n <= 1 {
+        vrati veliki_cijeli(n)
+    }
+    neka a kao veliki_cijeli = 0
+    neka b kao veliki_cijeli = 1
+    ponavljaj i od 2 do n {
+        neka sljedeci kao veliki_cijeli = a + b
+        a = b
+        b = sljedeci
+    }
+    vrati b
+}
+
+fn binomniKoeficijent(n kao cijeli, k kao cijeli) vraća veliki_cijeli {
+    ako k < 0 ili k > n {
+        vrati veliki_cijeli(0)
+    }
+    ako k == 0 ili k == n {
+        vrati veliki_cijeli(1)
+    }
+    neka kk kao cijeli = k
+    ako kk > n - kk {
+        kk = n - kk
+    }
+    neka rez kao veliki_cijeli = 1
+    ponavljaj i od 1 do kk {
+        rez = (rez * veliki_cijeli(n - kk + i)) / veliki_cijeli(i)
+    }
+    vrati rez
+}
+
+// Modularno stepenovanje (baza^eksponent mod modul) za velike brojeve
+fn modularnoStepenovanje(baza kao veliki_cijeli, eksponent kao veliki_cijeli, modul kao veliki_cijeli) vraća veliki_cijeli {
+    neka rezultat kao veliki_cijeli = 1
+    neka b kao veliki_cijeli = baza % modul
+    neka e kao veliki_cijeli = eksponent
+    neka nula kao veliki_cijeli = 0
+    neka dva kao veliki_cijeli = 2
+    neka jedan kao veliki_cijeli = 1
+
+    dok e > nula {
+        ako e % dva == jedan {
+            rezultat = (rezultat * b) % modul
+        }
+        e = e / dva
+        b = (b * b) % modul
+    }
+    vrati rezultat
+}
+
+// Nilakantha red za aproksimaciju broja PI u dugi_decimalni preciznosti
+fn aproksimirajPi(iteracija kao cijeli) vraća dugi_decimalni {
+    neka pi kao dugi_decimalni = 3.0
+    neka znakPredznaka kao dugi_decimalni = 1.0
+    neka k kao cijeli = 2
+    ponavljaj i od 1 do iteracija {
+        neka nazivnik kao dugi_decimalni = dugi_decimalni(k) * dugi_decimalni(k + 1) * dugi_decimalni(k + 2)
+        pi = pi + znakPredznaka * (dugi_decimalni(4.0) / nazivnik)
+        znakPredznaka = -znakPredznaka
+        k += 2
+    }
+    vrati pi
+}
+
+// Taylorov red za e = sum(1 / k!)
+fn aproksimirajE(clanova kao cijeli) vraća dugi_decimalni {
+    neka suma kao dugi_decimalni = 1.0
+    neka fak kao dugi_decimalni = 1.0
+    ponavljaj i od 1 do clanova {
+        fak = fak * dugi_decimalni(i)
+        suma = suma + (dugi_decimalni(1.0) / fak)
+    }
+    vrati suma
+}
+
+// ----------------------------------------------------------------------------
+// 9. OBRADA TEKSTA I BOSANSKIH UTF-8 KARAKTERA (č, ć, ž, š, đ)
+// ----------------------------------------------------------------------------
+fn jeSamoglasnik(z kao znak) vraća logički {
+    ako z == 'a' ili z == 'e' ili z == 'i' ili z == 'o' ili z == 'u' {
+        vrati tačno
+    }
+    ako z == 'A' ili z == 'E' ili z == 'I' ili z == 'O' ili z == 'U' {
+        vrati tačno
+    }
+    vrati netačno
+}
+
+fn jeBosanskoSlovo(z kao znak) vraća logički {
+    ako z == 'č' ili z == 'ć' ili z == 'ž' ili z == 'š' ili z == 'đ' {
+        vrati tačno
+    }
+    ako z == 'Č' ili z == 'Ć' ili z == 'Ž' ili z == 'Š' ili z == 'Đ' {
+        vrati tačno
+    }
+    vrati netačno
+}
+
+fn analizirajBosanskiTekst(ulaz kao tekst) vraća rjecnik<tekst, cijeli> {
+    neka samoglasnika kao cijeli = 0
+    neka bosanskih kao cijeli = 0
+    neka razmaka kao cijeli = 0
+    neka ukupnoZnakova kao cijeli = 0
+
+    za svaki ch u ulaz {
+        ukupnoZnakova++
+        ako jeSamoglasnik(ch) {
+            samoglasnika++
+        }
+        ako jeBosanskoSlovo(ch) {
+            bosanskih++
+        }
+        ako ch == ' ' {
+            razmaka++
+        }
+    }
+
+    neka statistika kao rjecnik<tekst, cijeli> = {
+        "ukupno": ukupnoZnakova,
+        "samoglasnika": samoglasnika,
+        "bosanskih": bosanskih,
+        "razmaka": razmaka
+    }
+    vrati statistika
+}
+
+fn jePalindrom(rijec kao tekst) vraća logički {
+    neka mala kao tekst = tekst.malo(rijec)
+    neka n kao cijeli = tekst.duzina(mala)
+    neka lijevo kao cijeli = 0
+    neka desno kao cijeli = n - 1
+    dok lijevo < desno {
+        ako mala[lijevo] != mala[desno] {
+            vrati netačno
+        }
+        lijevo++
+        desno--
+    }
+    vrati tačno
+}
+
+// ============================================================================
+// GLAVNI IZVRŠNI TOK PROGRAMA
+// ============================================================================
+ispisi "**********************************************************************"
+ispisi "  " + NAZIV_SISTEMA + " (" + VERZIJA_SISTEMA + ")"
+ispisi "  Podrška za bosansko pismo: č ć ž š đ Č Ć Ž Š Đ"
+ispisi "**********************************************************************"
+
+// ----------------------------------------------------------------------------
+// FAZA 1: GRANICE NUMERIČKIH TIPOVA I SINTAKSA v0.2
+// ----------------------------------------------------------------------------
+prikaziZaglavlje("1. Granice tipova i operatori v0.2")
+
+ispisi "  MAX_CIJELI             = " + MAX_CIJELI
+ispisi "  MIN_CIJELI             = " + MIN_CIJELI
+ispisi "  MAX_DECIMALNI          = " + MAX_DECIMALNI
+ispisi "  EPSILON_DECIMALNI      = " + EPSILON_DECIMALNI
+ispisi "  MAX_DUGI_DECIMALNI     = " + MAX_DUGI_DECIMALNI
+ispisi "  EPSILON_DUGI_DECIMALNI = " + EPSILON_DUGI_DECIMALNI
+
+neka brojacV2 kao cijeli = 10
+neka prefiksRez kao cijeli = ++brojacV2
+neka postfiksRez kao cijeli = brojacV2++
+zabiljeziTest("Prefiksni/postfiksni ++", prefiksRez == 11 i postfiksRez == 11 i brojacV2 == 12)
+zabiljeziTest("Granica MAX_CIJELI > 9e18", MAX_CIJELI > 9000000000000000000)
+zabiljeziTest("Dugi decimalni epsilon", dugi_decimalni(1.0) + EPSILON_DUGI_DECIMALNI > dugi_decimalni(1.0))
+
+// ----------------------------------------------------------------------------
+// FAZA 2: OBJEKTNO-ORIJENTISANO PROGRAMIRANJE (KLASE, NASLJEĐIVANJE, ZAPISI)
+// ----------------------------------------------------------------------------
+prikaziZaglavlje("2. OOP: Zaposlenici, Studenti, Banka i Skladište")
+
+neka inzenjer = Zaposlenik("Lejla Čengić", "Sarajevo", 29, "Viši softverski inženjer", 3200.0, 5)
+inzenjer.dodajProjekat()
+inzenjer.dodajProjekat()
+inzenjer.uvecajStaz(1)
+ispisi "  " + inzenjer.kartica()
+zabiljeziTest("Nasljeđivanje i punoljetnost", inzenjer.jePunoljetna())
+zabiljeziTest("Obračun neto plate", inzenjer.izracunajNetoPlatu() > 3700.0)
+
+neka studentica = Student("Džana Šišić", "Tuzla", 21, "19482", "Računarstvo i informatika")
+studentica.dodajIspit("Algoritmi i strukture podataka", 96)
+studentica.dodajIspit("Programski jezici i prevodioci", 92)
+studentica.dodajIspit("Operativni sistemi", 88)
+studentica.dodajIspit("Matematika u računarstvu", 84)
+ispisi "  " + studentica.profil()
+zabiljeziTest("Prosjek studenta i stipendija", studentica.ostvarujeStipendiju() i studentica.brojIspita() == 4)
+
+neka racun = BankovniRacun("Tarik Đukić", "BA39-1400-0011-2233", 1500.0)
+racun.uplati(750.50, "Honorar za BOS modul")
+racun.isplati(320.00, "Nabavka literature")
+racun.ispisiIzvod()
+neka projekcija5God = racun.obracunajKamatu(5)
+ispisi "  Projekcija štednje za 5 god (4.5%): " + projekcija5God + " KM"
+zabiljeziTest("Saldo računa nakon transakcija", racun.dohvatiSaldo() > 1930.0 i racun.brojTransakcija() == 3)
+
+neka skladiste = Skladiste("Centralno skladište Živinice")
+skladiste.dodajArtikal(Artikal(101, "Tastatura ČĆŽŠĐ", "Periferija", 110.0, 15))
+skladiste.dodajArtikal(Artikal(102, "Monitor 27 inča", "Ekran", 480.0, 4))
+skladiste.dodajArtikal(Artikal(103, "Miš bežični", "Periferija", 55.0, 22))
+skladiste.dodajArtikal(Artikal(104, "SSD NVMe 2TB", "Memorija", 260.0, 2))
+skladiste.dodajArtikal(Artikal(105, "Slušalice studijske", "Audio", 195.0, 6))
+
+neka snizenih = skladiste.primijeniPopustZaKategoriju("Periferija", 0.10)
+ispisi "  Najskuplji artikal: " + skladiste.pronadjiNajskuplji()
+ispisi "  Ukupno bez PDV: " + skladiste.ukupnaVrijednostBezPdv() + " KM | Sa PDV: " + skladiste.ukupnaVrijednostSaPdv() + " KM"
+zabiljeziTest("Popust na kategoriju Periferija", snizenih == 2)
+zabiljeziTest("Detekcija kritičnih zaliha (<= 4)", skladiste.brojKriticnihZaliha(4) == 2)
+
+// ----------------------------------------------------------------------------
+// FAZA 3: ALGORITMI, SORTIRANJE, BINARNA PRETRAGA, PROSTI BROJEVI I MATRICE
+// ----------------------------------------------------------------------------
+prikaziZaglavlje("3. Algoritmi, Statistika, Prosti brojevi i Matrice")
+
+neka ulazniNiz kao niz<cijeli> = [64, 19, 88, 3, 42, 7, 91, 25, 11, 53, 37, 2, 76, 14, 30]
+neka statistika = statistikaNiza(ulazniNiz)
+ispisi "  Statistika -> Min: " + statistika["minimum"] + ", Max: " + statistika["maksimum"] + ", Prosjek: " + statistika["prosjek"] + ", StdDev: " + statistika["stdDev"]
+
+neka sortiraniNiz = sortirajNiz(ulazniNiz)
+neka trazenaPozicija = binarnaPretraga(sortiraniNiz, 42)
+neka nepostojecaPozicija = binarnaPretraga(sortiraniNiz, 999)
+zabiljeziTest("Sortiranje i binarna pretraga (42 nađeno)", trazenaPozicija >= 0 i sortiraniNiz[trazenaPozicija] == 42)
+zabiljeziTest("Binarna pretraga nepostojećeg elementa", nepostojecaPozicija == -1)
+zabiljeziTest("Statistika min/max tačna", statistika["minimum"] == 2.0 i statistika["maksimum"] == 91.0)
+
+neka prostiDo200 = eratostenovoSito(200)
+ispisi "  Broj prostih brojeva do 200: " + prostiDo200.velicina() + " (najveći: " + prostiDo200[prostiDo200.velicina() - 1] + ")"
+zabiljeziTest("Eratostenovo sito do 200 daje 46 prostih brojeva", prostiDo200.velicina() == 46)
+
+neka matA kao lista<lista<cijeli>> = [[1, 2, 3], [4, 5, 6], [7, 8, 9]]
+neka matB kao lista<lista<cijeli>> = [[9, 8, 7], [6, 5, 4], [3, 2, 1]]
+neka matC = pomnoziMatrice(matA, matB)
+neka tragC = tragMatrice(matC)
+ispisi "  Množenje matrica 3x3 -> C[0][0] = " + matC[0][0] + ", C[1][1] = " + matC[1][1] + ", trag = " + tragC
+zabiljeziTest("Množenje 3x3 matrica i trag", matC[0][0] == 30 i matC[1][1] == 69 i tragC == 189)
+
+neka tA = Tacka2D(0.0, 0.0)
+neka tB = Tacka2D(3.0, 4.0)
+zabiljeziTest("Euklidska udaljenost (3-4-5 trougao)", udaljenostTacaka(tA, tB) == 5.0)
+
+// ----------------------------------------------------------------------------
+// FAZA 4: VELIKI CIJELI BROJEVI (BIGINT), KRIPTOGRAFIJA I DUGI DECIMALNI
+// ----------------------------------------------------------------------------
+prikaziZaglavlje("4. Veliki brojevi (BigInt), Diffie-Hellman i Naučni redovi")
+
+neka fak35 = rekurzivniFaktorijel(35)
+neka fib90 = iterativniFibonacci(90)
+neka komb100_10 = binomniKoeficijent(100, 10)
+ispisi "  35!         = " + fak35
+ispisi "  F(90)       = " + fib90
+ispisi "  C(100, 10)  = " + komb100_10
+
+zabiljeziTest("Faktorijel 35! završava na nule", fak35 % veliki_cijeli(100000000) == veliki_cijeli(0))
+zabiljeziTest("Fibonacci F(90) tačan", fib90 == veliki_cijeli("2880067194370816120"))
+zabiljeziTest("Binomni koeficijent C(100,10)", komb100_10 == veliki_cijeli("17310309456440"))
+
+// Simulacija Diffie-Hellman razmjene ključeva sa 40-cifrenim prostim modulom
+neka pPrim kao veliki_cijeli = 170141183460469231731687303715884105727
+neka gGen kao veliki_cijeli = 5
+neka tajnaAlisa kao veliki_cijeli = 9876543210987654321098765
+neka tajnaAdnan kao veliki_cijeli = 1234567890123456789012345
+
+neka javniAlisa = modularnoStepenovanje(gGen, tajnaAlisa, pPrim)
+neka javniAdnan = modularnoStepenovanje(gGen, tajnaAdnan, pPrim)
+neka kljucAlisa = modularnoStepenovanje(javniAdnan, tajnaAlisa, pPrim)
+neka kljucAdnan = modularnoStepenovanje(javniAlisa, tajnaAdnan, pPrim)
+
+ispisi "  Diffie-Hellman zajednički ključ: " + kljucAlisa
+zabiljeziTest("Diffie-Hellman ključevi identični", kljucAlisa == kljucAdnan)
+
+neka piAprox = aproksimirajPi(250)
+neka eAprox = aproksimirajE(25)
+neka piGreska = matematika.apsolutno(piAprox - dugi_decimalni(matematika.PI))
+neka eGreska = matematika.apsolutno(eAprox - dugi_decimalni(matematika.E))
+ispisi "  Aproksimacija PI (250 koraka): " + piAprox + " (greška: " + piGreska + ")"
+ispisi "  Aproksimacija E  (25 članova): " + eAprox + " (greška: " + eGreska + ")"
+zabiljeziTest("Konvergencija PI i E u dugi_decimalni", piGreska < dugi_decimalni(0.00001) i eGreska < dugi_decimalni(0.00000001))
+
+// ----------------------------------------------------------------------------
+// FAZA 5: BOSANSKI UTF-8 TEKST, RJEČNICI I PALINDROMI
+// ----------------------------------------------------------------------------
+prikaziZaglavlje("5. UTF-8 Bosanski tekst, Rječnici i Palindromi")
+
+neka recenica kao tekst = "Čovjek iz Žepča i Đurđevika uči šah i ćirilicu ili latinicu!"
+neka tekstStat = analizirajBosanskiTekst(recenica)
+ispisi "  Tekst: " + recenica
+ispisi "  Velika slova: " + tekst.veliko(recenica)
+ispisi "  Dužina: " + tekstStat["ukupno"] + ", Samoglasnika: " + tekstStat["samoglasnika"] + ", Bosanskih slova (čćžšđ): " + tekstStat["bosanskih"]
+zabiljeziTest("Brojanje UTF-8 karaktera", tekstStat["ukupno"] == tekst.duzina(recenica))
+zabiljeziTest("Brojanje bosanskih slova (čćžšđ)", tekstStat["bosanskih"] == 8)
+zabiljeziTest("Palindrom provjera (Kajak / Anavolimilovana)", jePalindrom("Anavolimilovana") i ne jePalindrom("Bosna"))
+
+neka postanskiBrojevi kao rjecnik<tekst, cijeli> = {
+    "Sarajevo": 71000,
+    "Tuzla": 75000,
+    "Zenica": 72000,
+    "Mostar": 88000,
+    "Banja Luka": 78000,
+    "Bihać": 77000,
+    "Brčko": 76100,
+    "Goražde": 73000,
+    "Široki Brijeg": 88220,
+    "Živinice": 75270
+}
+postanskiBrojevi["Travnik"] = 72270
+postanskiBrojevi.ukloni("Goražde")
+zabiljeziTest("Rječnik gradova (dodavanje, uklanjanje, pretraga)", postanskiBrojevi.velicina() == 10 i postanskiBrojevi.sadrzi("Bihać") i postanskiBrojevi["Živinice"] == 75270)
+
+// ----------------------------------------------------------------------------
+// FAZA 6: OBRADA IZUZETAKA (POKUSAJ / UHVATI / BACI) I RAD SA DATOTEKAMA
+// ----------------------------------------------------------------------------
+prikaziZaglavlje("6. Obrada grešaka i Rad sa datotekama")
+
+neka uhvacenoDijeljenje kao logički = netačno
+pokusaj
+    neka nemoguce = 42 / 0
+    ispisi nemoguce
+uhvati errDiv
+    uhvacenoDijeljenje = tačno
+    ispisi "  Uhvaćeno dijeljenje sa nulom [" + errDiv.kod + "]: " + errDiv.poruka
+kraj
+zabiljeziTest("Hvatanje dijeljenja sa nulom", uhvacenoDijeljenje)
+
+neka uhvacenoPrekoracenjeRacuna kao logički = netačno
+pokusaj
+    racun.isplati(999999.0, "Neovlaštena isplata")
+uhvati errRacun
+    uhvacenoPrekoracenjeRacuna = tekst.sadrzi(errRacun.poruka, "Nedovoljno sredstava")
+    ispisi "  Uhvaćen korisnički 'baci': " + errRacun.poruka
+kraj
+zabiljeziTest("Hvatanje 'baci' izuzetka iz klase", uhvacenoPrekoracenjeRacuna)
+
+neka uhvacenNegativniKorijen kao logički = netačno
+pokusaj {
+    neka k = matematika.korijen(-144)
+    ispisi k
+} uhvati errMat {
+    uhvacenNegativniKorijen = tačno
+    ispisi "  Uhvaćena matematička greška: " + errMat.poruka
+}
+zabiljeziTest("Hvatanje matematičke greške (korijen < 0)", uhvacenNegativniKorijen)
+
+// Upis i ponovno čitanje izvještaja sa diska
+neka putanjaIzvjestaja kao tekst = "bos_veliki_izvjestaj.txt"
+neka fajlPisanje = datoteke.otvori(putanjaIzvjestaja, "w")
+datoteke.zapisi(fajlPisanje, "=== IZVOZ IZ SISTEMA " + NAZIV_SISTEMA + " ===\n")
+datoteke.zapisi(fajlPisanje, "Inženjer: " + inzenjer.imePrezime + " | Neto plata: " + inzenjer.izracunajNetoPlatu() + " KM\n")
+datoteke.zapisi(fajlPisanje, "Studentica: " + studentica.imePrezime + " | Prosjek: " + studentica.izracunajProsjek() + "\n")
+datoteke.zapisi(fajlPisanje, "Skladište: " + skladiste.naziv + " | Vrijednost sa PDV: " + skladiste.ukupnaVrijednostSaPdv() + " KM\n")
+datoteke.zapisi(fajlPisanje, "Testna slova: č, ć, ž, š, đ, Č, Ć, Ž, Š, Đ\n")
+datoteke.zatvori(fajlPisanje)
+
+neka fajlCitanje = datoteke.otvori(putanjaIzvjestaja, "r")
+neka procitaniSadrzaj = datoteke.procitaj(fajlCitanje)
+datoteke.zatvori(fajlCitanje)
+
+zabiljeziTest("Pisanje i čitanje UTF-8 datoteke", tekst.sadrzi(procitaniSadrzaj, "č, ć, ž, š, đ") i tekst.sadrzi(procitaniSadrzaj, "Lejla Čengić"))
+
+// ----------------------------------------------------------------------------
+// ZAVRŠNI SAŽETAK SVIH TESTOVA
+// ----------------------------------------------------------------------------
+prikaziZaglavlje("7. Konačni izvještaj izvršavanja")
+ispisi "  Ukupno provjera : " + ukupnoTestova
+ispisi "  Prošlo          : " + prosloTestova
+ispisi "  Palo            : " + paloTestova
+
+ako paloTestova == 0 {
+    ispisi "  STATUS          : SVI TESTOVI USPJEŠNO PROŠLI! BOS v0.2 radi stabilno."
+} inače {
+    ispisi "  STATUS          : UPOZORENJE — ima neuspjelih provjera!"
+}

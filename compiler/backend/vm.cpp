@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <sstream>
 #include <stdexcept>
 
@@ -524,6 +525,43 @@ VMResult VirtualMachine::execute(const BytecodeModule& module, DiagnosticEngine&
                             stack_.push_back(std::move(v));
                             break;
                     }
+                    break;
+                }
+
+                case OpCode::MATH_SQRT: {
+                    Value v = pop();
+                    if (v.kind == ValueKind::DugiDecimalni) {
+                        if (v.longFloatVal < 0.0L) {
+                            throw BosRuntimeException("Kvadratni korijen negativnog broja nije definisan.", 106);
+                        }
+                        stack_.push_back(Value::dugiDecimalni(std::sqrt(v.longFloatVal)));
+                    } else {
+                        double x = v.asNumber();
+                        if (x < 0.0) {
+                            throw BosRuntimeException("Kvadratni korijen negativnog broja nije definisan.", 106);
+                        }
+                        stack_.push_back(Value::decimalni(std::sqrt(x)));
+                    }
+                    break;
+                }
+
+                case OpCode::MATH_POW: {
+                    Value b = pop();
+                    Value a = pop();
+                    if (a.kind == ValueKind::DugiDecimalni || b.kind == ValueKind::DugiDecimalni) {
+                        stack_.push_back(Value::dugiDecimalni(std::pow(a.asLongDouble(), b.asLongDouble())));
+                    } else {
+                        stack_.push_back(Value::decimalni(std::pow(a.asNumber(), b.asNumber())));
+                    }
+                    break;
+                }
+
+                case OpCode::MATH_ABS: {
+                    Value v = pop();
+                    if (v.kind == ValueKind::Cijeli) stack_.push_back(Value::cijeli(std::llabs(v.intVal)));
+                    else if (v.kind == ValueKind::VelikiCijeli) stack_.push_back(Value::velikiCijeli(v.bigIntVal.abs()));
+                    else if (v.kind == ValueKind::DugiDecimalni) stack_.push_back(Value::dugiDecimalni(std::fabs(v.longFloatVal)));
+                    else stack_.push_back(Value::decimalni(std::fabs(v.asNumber())));
                     break;
                 }
 

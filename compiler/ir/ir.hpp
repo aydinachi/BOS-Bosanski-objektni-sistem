@@ -59,6 +59,8 @@ enum class OpCode : uint8_t {
     NEG = 25,
     NOT = 26,
     CAST = 27,           // a = targetKind (1=cijeli, 2=decimalni, 3=veliki_cijeli, 4=dugi_decimalni, 5=tekst)
+    MATH_SQRT = 28,      // stack: x -> sqrt(x)
+    MATH_POW = 29,       // stack: a, b -> pow(a, b)
 
     EQ = 30,
     NEQ = 31,
@@ -66,6 +68,7 @@ enum class OpCode : uint8_t {
     LTE = 33,
     GT = 34,
     GTE = 35,
+    MATH_ABS = 36,       // stack: x -> abs(x)
 
     JUMP = 40,           // a = target ip
     JUMP_IF_FALSE = 41,  // a = target ip (pops top)

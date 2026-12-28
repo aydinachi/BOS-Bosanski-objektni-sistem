@@ -121,6 +121,8 @@ struct BinaryExpr : Expr {
 struct CallExpr : Expr {
     ExprPtr callee;
     std::vector<ExprPtr> args;
+    std::string resolvedBuiltinModule;
+    std::string resolvedBuiltinFunc;
 };
 
 struct MemberAccessExpr : Expr {

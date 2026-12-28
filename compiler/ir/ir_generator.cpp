@@ -991,6 +991,20 @@ void IRGenerator::emitExpr(const Expr& expr) {
     }
     if (auto* call = dynamic_cast<const CallExpr*>(&expr)) {
         int32_t argc = static_cast<int32_t>(call->args.size());
+        if (call->resolvedBuiltinModule == "matematika" && !call->resolvedBuiltinFunc.empty()) {
+            for (const auto& a : call->args) emitExpr(*a);
+            if (call->resolvedBuiltinFunc == "korijen" && argc == 1) {
+                curFn().emit(OpCode::MATH_SQRT, 0, 0, line);
+            } else if (call->resolvedBuiltinFunc == "stepen" && argc == 2) {
+                curFn().emit(OpCode::MATH_POW, 0, 0, line);
+            } else if (call->resolvedBuiltinFunc == "apsolutno" && argc == 1) {
+                curFn().emit(OpCode::MATH_ABS, 0, 0, line);
+            } else {
+                int32_t mc = curFn().addConstant(Constant::tekst("matematika." + call->resolvedBuiltinFunc));
+                curFn().emit(OpCode::CALL_MODULE, mc, argc, line);
+            }
+            return;
+        }
         if (auto* id = dynamic_cast<const IdentifierExpr*>(call->callee.get())) {
             if (id->name == "cijeli" || id->name == "decimalni" ||
                 id->name == "veliki_cijeli" || id->name == "dugi_decimalni" ||

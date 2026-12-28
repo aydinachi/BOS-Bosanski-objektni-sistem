@@ -123,14 +123,14 @@ Value StandardLibrary::callModuleFunction(const std::string& moduleName,
                                           const std::string& funcName,
                                           const std::vector<Value>& args) {
     if (moduleName == "matematika") {
-        if (funcName == "apsolutno") {
+        if (funcName == "apsolutno" || funcName == "abs") {
             if (args.size() != 1) throw BosRuntimeException("matematika.apsolutno očekuje 1 argument.", 105);
             if (args[0].kind == ValueKind::Cijeli) return Value::cijeli(std::llabs(args[0].intVal));
             if (args[0].kind == ValueKind::VelikiCijeli) return Value::velikiCijeli(args[0].bigIntVal.abs());
             if (args[0].kind == ValueKind::DugiDecimalni) return Value::dugiDecimalni(std::fabs(args[0].longFloatVal));
             return Value::decimalni(std::fabs(args[0].asNumber()));
         }
-        if (funcName == "korijen") {
+        if (funcName == "korijen" || funcName == "sqrt") {
             if (args.size() != 1) throw BosRuntimeException("matematika.korijen očekuje 1 argument.", 105);
             if (args[0].kind == ValueKind::DugiDecimalni) {
                 long double x = args[0].longFloatVal;
@@ -141,14 +141,14 @@ Value StandardLibrary::callModuleFunction(const std::string& moduleName,
             if (x < 0.0) throw BosRuntimeException("Kvadratni korijen negativnog broja nije definisan.", 106);
             return Value::decimalni(std::sqrt(x));
         }
-        if (funcName == "stepen") {
+        if (funcName == "stepen" || funcName == "pow") {
             if (args.size() != 2) throw BosRuntimeException("matematika.stepen očekuje 2 argumenta.", 105);
             if (args[0].kind == ValueKind::DugiDecimalni || args[1].kind == ValueKind::DugiDecimalni) {
                 return Value::dugiDecimalni(std::pow(args[0].asLongDouble(), args[1].asLongDouble()));
             }
             return Value::decimalni(std::pow(args[0].asNumber(), args[1].asNumber()));
         }
-        if (funcName == "minimum") {
+        if (funcName == "minimum" || funcName == "min") {
             if (args.size() != 2) throw BosRuntimeException("matematika.minimum očekuje 2 argumenta.", 105);
             if (args[0].kind == ValueKind::DugiDecimalni || args[1].kind == ValueKind::DugiDecimalni) {
                 return Value::dugiDecimalni(std::min(args[0].asLongDouble(), args[1].asLongDouble()));
@@ -161,7 +161,7 @@ Value StandardLibrary::callModuleFunction(const std::string& moduleName,
             }
             return Value::cijeli(std::min(args[0].intVal, args[1].intVal));
         }
-        if (funcName == "maksimum") {
+        if (funcName == "maksimum" || funcName == "max") {
             if (args.size() != 2) throw BosRuntimeException("matematika.maksimum očekuje 2 argumenta.", 105);
             if (args[0].kind == ValueKind::DugiDecimalni || args[1].kind == ValueKind::DugiDecimalni) {
                 return Value::dugiDecimalni(std::max(args[0].asLongDouble(), args[1].asLongDouble()));

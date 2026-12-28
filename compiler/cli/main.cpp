@@ -4,6 +4,7 @@
 #include "diagnostics/diagnostic.hpp"
 #include "ir/ir_generator.hpp"
 #include "lexer/lexer.hpp"
+#include "modules/module_loader.hpp"
 #include "parser/parser.hpp"
 #include "semantic/analyzer.hpp"
 
@@ -14,6 +15,7 @@
 #include <sstream>
 #include <streambuf>
 #include <string>
+#include <thread>
 #include <unordered_set>
 #include <vector>
 
@@ -143,6 +145,7 @@ void printHelp() {
               << "  --ast                 Prikazuje apstraktno sintaksno stablo (AST)\n"
               << "  --ir                  Prikazuje generisani BOS bajtkod IR\n"
               << "  --json                Izlaz u strukturiranom JSON formatu (za IDE)\n"
+              << "  --module-dir <dir>    Dodatni direktorij za pretragu korisničkih .bos modula\n"
               << "  --sandbox-dir <dir>   Ograničava modul 'datoteke' na zadani direktorij\n";
 }
 
@@ -177,19 +180,22 @@ std::string trimLine(const std::string& s) {
 
 class IdeDebugController final : public bos::DebugController {
 public:
-    explicit IdeDebugController(int debugFd) {
+    IdeDebugController(int debugFd, std::string debugCmdFile)
+        : cmdFilePath_(std::move(debugCmdFile)) {
+        if (cmdFilePath_.empty()) {
 #ifndef _WIN32
-        if (debugFd >= 0) {
-            cmdFile_ = fdopen(debugFd, "r");
-        }
+            if (debugFd >= 0) {
+                cmdFile_ = fdopen(debugFd, "r");
+            }
 #else
-        (void)debugFd;
+            (void)debugFd;
 #endif
-        if (!cmdFile_) {
-            cmdFile_ = stdin;
-            ownsFile_ = false;
-        } else {
-            ownsFile_ = true;
+            if (!cmdFile_) {
+                cmdFile_ = stdin;
+                ownsFile_ = false;
+            } else {
+                ownsFile_ = true;
+            }
         }
     }
 
@@ -226,6 +232,10 @@ public:
         }
         std::cerr << "]}\n" << std::flush;
 
+        if (!cmdFilePath_.empty()) {
+            return readCommandFromFile(breakpoints);
+        }
+
         char buf[4096];
         while (cmdFile_ && std::fgets(buf, sizeof(buf), cmdFile_) != nullptr) {
             std::string cmd = trimLine(buf);
@@ -241,8 +251,50 @@ public:
     }
 
 private:
+    bos::DebugAction readCommandFromFile(std::unordered_set<int32_t>& breakpoints) {
+        for (;;) {
+            {
+                std::ifstream in(cmdFilePath_, std::ios::binary | std::ios::ate);
+                if (in.is_open()) {
+                    std::streamoff fileSize = in.tellg();
+                    if (fileSize > cmdOffset_) {
+                        in.seekg(cmdOffset_);
+                        std::string chunk(static_cast<size_t>(fileSize - cmdOffset_), '\0');
+                        if (in.read(&chunk[0], static_cast<std::streamsize>(chunk.size()))) {
+                            cmdOffset_ = fileSize;
+                            pendingCmdBuf_ += chunk;
+                        } else if (in.gcount() > 0) {
+                            chunk.resize(static_cast<size_t>(in.gcount()));
+                            cmdOffset_ += in.gcount();
+                            pendingCmdBuf_ += chunk;
+                        }
+                    }
+                }
+            }
+
+            size_t nlPos = std::string::npos;
+            while ((nlPos = pendingCmdBuf_.find('\n')) != std::string::npos) {
+                std::string rawLine = pendingCmdBuf_.substr(0, nlPos);
+                pendingCmdBuf_.erase(0, nlPos + 1);
+                std::string cmd = trimLine(rawLine);
+                if (cmd.empty()) continue;
+                if (cmd == "continue" || cmd == "nastavi") return bos::DebugAction::Continue;
+                if (cmd == "step" || cmd == "korak") return bos::DebugAction::StepOver;
+                if (cmd == "stop" || cmd == "zaustavi") return bos::DebugAction::Stop;
+                if (cmd.rfind("bp:", 0) == 0) {
+                    breakpoints = parseBreakpointsCsv(cmd.substr(3));
+                }
+            }
+
+            std::this_thread::sleep_for(std::chrono::milliseconds(15));
+        }
+    }
+
     FILE* cmdFile_ = nullptr;
     bool ownsFile_ = false;
+    std::string cmdFilePath_;
+    std::streamoff cmdOffset_ = 0;
+    std::string pendingCmdBuf_;
 };
 
 } // namespace
@@ -274,6 +326,7 @@ int main(int argc, char** argv) {
     std::string inputPath;
     std::string outputPath;
     std::string sandboxDir;
+    std::vector<std::string> moduleDirs;
     bool flagTokens = false;
     bool flagAst = false;
     bool flagIr = false;
@@ -282,6 +335,7 @@ int main(int argc, char** argv) {
     bool flagDebugIde = false;
     bool flagStopOnEntry = false;
     int debugFd = -1;
+    std::string debugCmdFile;
     std::unordered_set<int32_t> initialBreakpoints;
 
     for (int i = 2; i < argc; ++i) {
@@ -297,7 +351,11 @@ int main(int argc, char** argv) {
         else if (arg == "--debug-fd" && i + 1 < argc) {
             try { debugFd = std::stoi(argv[++i]); } catch (...) { debugFd = -1; }
         }
+        else if (arg == "--debug-cmd-file" && i + 1 < argc) {
+            debugCmdFile = argv[++i];
+        }
         else if (arg == "-o" && i + 1 < argc) outputPath = argv[++i];
+        else if (arg == "--module-dir" && i + 1 < argc) moduleDirs.push_back(argv[++i]);
         else if (arg == "--sandbox-dir" && i + 1 < argc) sandboxDir = argv[++i];
         else if (inputPath.empty()) inputPath = arg;
     }
@@ -309,7 +367,7 @@ int main(int argc, char** argv) {
 
     std::unique_ptr<IdeDebugController> ideDebugger;
     if (flagDebugIde) {
-        ideDebugger = std::make_unique<IdeDebugController>(debugFd);
+        ideDebugger = std::make_unique<IdeDebugController>(debugFd, debugCmdFile);
     }
 
     auto startTime = std::chrono::steady_clock::now();
@@ -371,6 +429,12 @@ int main(int argc, char** argv) {
             // Stage 2: Parser
             bos::Parser parser(tokens, inputPath, diagnostics);
             bos::Program program = parser.parseProgram();
+
+            // Stage 2b: Resolve user `.bos` module imports (`koristi moj_fajl`)
+            if (!diagnostics.hasErrors()) {
+                bos::ModuleLoader::resolve(program, inputPath, moduleDirs, diagnostics);
+            }
+
             if (flagAst || flagJson || flagInteractiveIde) {
                 astText = bos::AstPrinter::print(program);
             }

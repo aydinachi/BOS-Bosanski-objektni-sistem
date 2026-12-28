@@ -18,7 +18,7 @@ uhvati greska
 kraj
 
 neka dat = datoteke.otvori("zapisnik.txt", "w")
-datoteke.zapisi(dat, "BOS v0.1 — uspješan zapis sa bosanskim slovima: č, ć, ž, š, đ!")
+datoteke.zapisi(dat, "BOS v0.2 — uspješan zapis sa bosanskim slovima: č, ć, ž, š, đ!")
 datoteke.zatvori(dat)
 
 neka citanje = datoteke.otvori("zapisnik.txt", "r")

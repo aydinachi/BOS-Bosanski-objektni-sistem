@@ -1,0 +1,26 @@
+// Pomoćni BOS modul koji se uvozi pomoću: koristi pomocne_funkcije
+koristi matematika
+
+stalno PODRAZUMIJEVANI_POPUST kao decimalni = 0.10
+
+zapis Stavka {
+    naziv kao tekst
+    cijena kao decimalni
+    kolicina kao cijeli
+}
+
+fn formatirajIznos(iznos kao decimalni) vraća tekst {
+    vrati "" + iznos + " KM"
+}
+
+fn izracunajUkupno(stavke kao lista<Stavka>, popust kao decimalni) vraća decimalni {
+    neka zbir kao decimalni = 0.0
+    za svaki s u stavke {
+        zbir += s.cijena * s.kolicina
+    }
+    vrati zbir * (1.0 - popust)
+}
+
+fn hipotenuza(a kao decimalni, b kao decimalni) vraća decimalni {
+    vrati sqrt(pow(a, 2.0) + pow(b, 2.0))
+}

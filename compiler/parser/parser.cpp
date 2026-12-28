@@ -1,8 +1,417 @@
 #include "parser/parser.hpp"
 
 #include <algorithm>
+#include <cmath>
+#include <cstdlib>
+#include <limits>
+#include <sstream>
+#include <unordered_set>
 
 namespace bos {
+
+namespace {
+
+std::string formatFoldedDouble(double v) {
+    std::ostringstream oss;
+    oss << v;
+    return oss.str();
+}
+
+ExprPtr makeIntLit(int64_t val, const SourceLocation& loc) {
+    auto node = std::make_unique<IntLiteralExpr>();
+    node->location = loc;
+    node->value = val;
+    node->rawLexeme = std::to_string(val);
+    node->overflowsInt64 = false;
+    return node;
+}
+
+ExprPtr makeFloatLit(double val, const SourceLocation& loc) {
+    auto node = std::make_unique<FloatLiteralExpr>();
+    node->location = loc;
+    node->value = val;
+    node->longValue = static_cast<long double>(val);
+    node->rawLexeme = formatFoldedDouble(val);
+    return node;
+}
+
+ExprPtr makeBoolLit(bool val, const SourceLocation& loc) {
+    auto node = std::make_unique<BoolLiteralExpr>();
+    node->location = loc;
+    node->value = val;
+    return node;
+}
+
+bool getIntLiteral(const Expr* e, int64_t& out) {
+    if (auto* il = dynamic_cast<const IntLiteralExpr*>(e)) {
+        if (!il->overflowsInt64) {
+            out = il->value;
+            return true;
+        }
+    }
+    return false;
+}
+
+bool getDoubleLiteral(const Expr* e, double& out) {
+    if (auto* fl = dynamic_cast<const FloatLiteralExpr*>(e)) {
+        out = fl->value;
+        return true;
+    }
+    if (auto* il = dynamic_cast<const IntLiteralExpr*>(e)) {
+        if (!il->overflowsInt64) {
+            out = static_cast<double>(il->value);
+            return true;
+        }
+    }
+    return false;
+}
+
+bool safeAddInt64(int64_t a, int64_t b, int64_t& out) {
+    if ((b > 0 && a > std::numeric_limits<int64_t>::max() - b) ||
+        (b < 0 && a < std::numeric_limits<int64_t>::min() - b)) {
+        return false;
+    }
+    out = a + b;
+    return true;
+}
+
+bool safeSubInt64(int64_t a, int64_t b, int64_t& out) {
+    if ((b < 0 && a > std::numeric_limits<int64_t>::max() + b) ||
+        (b > 0 && a < std::numeric_limits<int64_t>::min() + b)) {
+        return false;
+    }
+    out = a - b;
+    return true;
+}
+
+bool safeMulInt64(int64_t a, int64_t b, int64_t& out) {
+    if (a == 0 || b == 0) {
+        out = 0;
+        return true;
+    }
+    if (a == -1 && b == std::numeric_limits<int64_t>::min()) return false;
+    if (b == -1 && a == std::numeric_limits<int64_t>::min()) return false;
+    if (a > 0) {
+        if (b > 0) {
+            if (a > std::numeric_limits<int64_t>::max() / b) return false;
+        } else {
+            if (b < std::numeric_limits<int64_t>::min() / a) return false;
+        }
+    } else {
+        if (b > 0) {
+            if (a < std::numeric_limits<int64_t>::min() / b) return false;
+        } else {
+            if (a < std::numeric_limits<int64_t>::max() / b) return false;
+        }
+    }
+    out = a * b;
+    return true;
+}
+
+class AstConstantOptimizer {
+public:
+    void run(Program& program) {
+        for (const auto& s : program.statements) {
+            if (s) collectDecl(*s);
+        }
+        for (auto& s : program.statements) {
+            if (s) optimizeStmt(*s);
+        }
+    }
+
+private:
+    std::unordered_set<std::string> userFunctions_;
+    std::unordered_set<std::string> importedModules_;
+
+    void collectDecl(const Stmt& stmt) {
+        if (auto* fn = dynamic_cast<const FuncDeclStmt*>(&stmt)) {
+            userFunctions_.insert(fn->name);
+        } else if (auto* imp = dynamic_cast<const ImportStmt*>(&stmt)) {
+            importedModules_.insert(imp->moduleName);
+        } else if (auto* cl = dynamic_cast<const ClassDeclStmt*>(&stmt)) {
+            for (const auto& m : cl->methods) {
+                if (m) userFunctions_.insert(m->name);
+            }
+        }
+    }
+
+    static std::string canonicalMathFunc(const std::string& name) {
+        if (name == "pow" || name == "stepen") return "stepen";
+        if (name == "sqrt" || name == "korijen") return "korijen";
+        if (name == "abs" || name == "apsolutno") return "apsolutno";
+        if (name == "min" || name == "minimum") return "minimum";
+        if (name == "max" || name == "maksimum") return "maksimum";
+        return "";
+    }
+
+    void optimizeStmt(Stmt& stmt) {
+        if (auto* vd = dynamic_cast<VarDeclStmt*>(&stmt)) {
+            bool highPrec = vd->typeAnn &&
+                            (vd->typeAnn->name == "dugi_decimalni" ||
+                             vd->typeAnn->name == "veliki_cijeli");
+            if (vd->initializer) optimizeExpr(vd->initializer, highPrec);
+        } else if (auto* as = dynamic_cast<AssignStmt*>(&stmt)) {
+            if (as->target) optimizeExpr(as->target, false);
+            if (as->value) optimizeExpr(as->value, false);
+        } else if (auto* es = dynamic_cast<ExprStmt*>(&stmt)) {
+            if (es->expr) optimizeExpr(es->expr, false);
+        } else if (auto* ps = dynamic_cast<PrintStmt*>(&stmt)) {
+            if (ps->expr) optimizeExpr(ps->expr, false);
+        } else if (auto* iff = dynamic_cast<IfStmt*>(&stmt)) {
+            if (iff->condition) optimizeExpr(iff->condition, false);
+            for (auto& s : iff->thenBranch) if (s) optimizeStmt(*s);
+            for (auto& ei : iff->elseIfBranches) {
+                if (ei.condition) optimizeExpr(ei.condition, false);
+                for (auto& s : ei.body) if (s) optimizeStmt(*s);
+            }
+            for (auto& s : iff->elseBranch) if (s) optimizeStmt(*s);
+        } else if (auto* ws = dynamic_cast<WhileStmt*>(&stmt)) {
+            if (ws->condition) optimizeExpr(ws->condition, false);
+            for (auto& s : ws->body) if (s) optimizeStmt(*s);
+        } else if (auto* fr = dynamic_cast<ForRangeStmt*>(&stmt)) {
+            if (fr->start) optimizeExpr(fr->start, false);
+            if (fr->end) optimizeExpr(fr->end, false);
+            for (auto& s : fr->body) if (s) optimizeStmt(*s);
+        } else if (auto* fe = dynamic_cast<ForEachStmt*>(&stmt)) {
+            if (fe->iterable) optimizeExpr(fe->iterable, false);
+            for (auto& s : fe->body) if (s) optimizeStmt(*s);
+        } else if (auto* rs = dynamic_cast<ReturnStmt*>(&stmt)) {
+            if (rs->value) optimizeExpr(rs->value, false);
+        } else if (auto* tc = dynamic_cast<TryCatchStmt*>(&stmt)) {
+            for (auto& s : tc->tryBody) if (s) optimizeStmt(*s);
+            for (auto& s : tc->catchBody) if (s) optimizeStmt(*s);
+        } else if (auto* th = dynamic_cast<ThrowStmt*>(&stmt)) {
+            if (th->expr) optimizeExpr(th->expr, false);
+        } else if (auto* fn = dynamic_cast<FuncDeclStmt*>(&stmt)) {
+            bool highPrecRet = fn->returnTypeAnn.name == "dugi_decimalni" ||
+                               fn->returnTypeAnn.name == "veliki_cijeli";
+            for (auto& s : fn->body) {
+                if (!s) continue;
+                if (highPrecRet) {
+                    if (auto* r = dynamic_cast<ReturnStmt*>(s.get())) {
+                        if (r->value) optimizeExpr(r->value, true);
+                        continue;
+                    }
+                }
+                optimizeStmt(*s);
+            }
+        } else if (auto* cl = dynamic_cast<ClassDeclStmt*>(&stmt)) {
+            for (auto& f : cl->fields) {
+                if (f.defaultValue) {
+                    bool hp = f.typeAnn.name == "dugi_decimalni" || f.typeAnn.name == "veliki_cijeli";
+                    optimizeExpr(f.defaultValue, hp);
+                }
+            }
+            for (auto& m : cl->methods) {
+                if (m) optimizeStmt(*m);
+            }
+        }
+    }
+
+    void optimizeExpr(ExprPtr& expr, bool preserveHighPrecision) {
+        if (!expr) return;
+        SourceLocation loc = expr->location;
+
+        if (auto* un = dynamic_cast<UnaryExpr*>(expr.get())) {
+            optimizeExpr(un->operand, preserveHighPrecision);
+            if (preserveHighPrecision || !un->operand) return;
+
+            if (un->op == UnaryOp::Plus) {
+                int64_t iv = 0;
+                double dv = 0.0;
+                if (getIntLiteral(un->operand.get(), iv) || dynamic_cast<FloatLiteralExpr*>(un->operand.get())) {
+                    (void)dv;
+                    expr = std::move(un->operand);
+                    return;
+                }
+            } else if (un->op == UnaryOp::Negate) {
+                int64_t iv = 0;
+                if (getIntLiteral(un->operand.get(), iv) && iv != std::numeric_limits<int64_t>::min()) {
+                    expr = makeIntLit(-iv, loc);
+                    return;
+                }
+                if (auto* fl = dynamic_cast<FloatLiteralExpr*>(un->operand.get())) {
+                    expr = makeFloatLit(-fl->value, loc);
+                    return;
+                }
+            } else if (un->op == UnaryOp::Not) {
+                if (auto* bl = dynamic_cast<BoolLiteralExpr*>(un->operand.get())) {
+                    expr = makeBoolLit(!bl->value, loc);
+                    return;
+                }
+            }
+            return;
+        }
+
+        if (auto* inc = dynamic_cast<IncDecExpr*>(expr.get())) {
+            optimizeExpr(inc->target, false);
+            return;
+        }
+
+        if (auto* bin = dynamic_cast<BinaryExpr*>(expr.get())) {
+            optimizeExpr(bin->left, preserveHighPrecision);
+            optimizeExpr(bin->right, preserveHighPrecision);
+            if (preserveHighPrecision || !bin->left || !bin->right) return;
+
+            int64_t li = 0, ri = 0;
+            if (getIntLiteral(bin->left.get(), li) && getIntLiteral(bin->right.get(), ri)) {
+                int64_t res = 0;
+                switch (bin->op) {
+                    case BinaryOp::Add:
+                        if (safeAddInt64(li, ri, res)) expr = makeIntLit(res, loc);
+                        return;
+                    case BinaryOp::Sub:
+                        if (safeSubInt64(li, ri, res)) expr = makeIntLit(res, loc);
+                        return;
+                    case BinaryOp::Mul:
+                        if (safeMulInt64(li, ri, res)) expr = makeIntLit(res, loc);
+                        return;
+                    case BinaryOp::Div:
+                        if (ri != 0 && !(li == std::numeric_limits<int64_t>::min() && ri == -1)) {
+                            expr = makeIntLit(li / ri, loc);
+                        }
+                        return;
+                    case BinaryOp::Mod:
+                        if (ri != 0 && !(li == std::numeric_limits<int64_t>::min() && ri == -1)) {
+                            expr = makeIntLit(li % ri, loc);
+                        }
+                        return;
+                    case BinaryOp::Eq: expr = makeBoolLit(li == ri, loc); return;
+                    case BinaryOp::Neq: expr = makeBoolLit(li != ri, loc); return;
+                    case BinaryOp::Lt: expr = makeBoolLit(li < ri, loc); return;
+                    case BinaryOp::Lte: expr = makeBoolLit(li <= ri, loc); return;
+                    case BinaryOp::Gt: expr = makeBoolLit(li > ri, loc); return;
+                    case BinaryOp::Gte: expr = makeBoolLit(li >= ri, loc); return;
+                    default: return;
+                }
+            }
+
+            if (dynamic_cast<FloatLiteralExpr*>(bin->left.get()) ||
+                dynamic_cast<FloatLiteralExpr*>(bin->right.get())) {
+                double ld = 0.0, rd = 0.0;
+                if (getDoubleLiteral(bin->left.get(), ld) && getDoubleLiteral(bin->right.get(), rd)) {
+                    switch (bin->op) {
+                        case BinaryOp::Add: {
+                            double r = ld + rd;
+                            if (std::isfinite(r)) expr = makeFloatLit(r, loc);
+                            return;
+                        }
+                        case BinaryOp::Sub: {
+                            double r = ld - rd;
+                            if (std::isfinite(r)) expr = makeFloatLit(r, loc);
+                            return;
+                        }
+                        case BinaryOp::Mul: {
+                            double r = ld * rd;
+                            if (std::isfinite(r)) expr = makeFloatLit(r, loc);
+                            return;
+                        }
+                        case BinaryOp::Div: {
+                            if (rd != 0.0) {
+                                double r = ld / rd;
+                                if (std::isfinite(r)) expr = makeFloatLit(r, loc);
+                            }
+                            return;
+                        }
+                        case BinaryOp::Eq: expr = makeBoolLit(ld == rd, loc); return;
+                        case BinaryOp::Neq: expr = makeBoolLit(ld != rd, loc); return;
+                        case BinaryOp::Lt: expr = makeBoolLit(ld < rd, loc); return;
+                        case BinaryOp::Lte: expr = makeBoolLit(ld <= rd, loc); return;
+                        case BinaryOp::Gt: expr = makeBoolLit(ld > rd, loc); return;
+                        case BinaryOp::Gte: expr = makeBoolLit(ld >= rd, loc); return;
+                        default: return;
+                    }
+                }
+            }
+
+            if (auto* lb = dynamic_cast<BoolLiteralExpr*>(bin->left.get())) {
+                if (auto* rb = dynamic_cast<BoolLiteralExpr*>(bin->right.get())) {
+                    if (bin->op == BinaryOp::And) { expr = makeBoolLit(lb->value && rb->value, loc); return; }
+                    if (bin->op == BinaryOp::Or) { expr = makeBoolLit(lb->value || rb->value, loc); return; }
+                    if (bin->op == BinaryOp::Eq) { expr = makeBoolLit(lb->value == rb->value, loc); return; }
+                    if (bin->op == BinaryOp::Neq) { expr = makeBoolLit(lb->value != rb->value, loc); return; }
+                }
+            }
+            return;
+        }
+
+        if (auto* call = dynamic_cast<CallExpr*>(expr.get())) {
+            bool argHighPrec = preserveHighPrecision;
+            if (auto* id = dynamic_cast<IdentifierExpr*>(call->callee.get())) {
+                if (id->name == "dugi_decimalni" || id->name == "veliki_cijeli") {
+                    argHighPrec = true;
+                }
+            }
+            optimizeExpr(call->callee, false);
+            for (auto& a : call->args) optimizeExpr(a, argHighPrec);
+
+            if (preserveHighPrecision || argHighPrec) return;
+
+            std::string mathFn;
+            if (auto* id = dynamic_cast<IdentifierExpr*>(call->callee.get())) {
+                if (userFunctions_.count(id->name) == 0) {
+                    mathFn = canonicalMathFunc(id->name);
+                }
+            } else if (auto* mem = dynamic_cast<MemberAccessExpr*>(call->callee.get())) {
+                if (auto* modId = dynamic_cast<IdentifierExpr*>(mem->object.get())) {
+                    if (modId->name == "matematika" && importedModules_.count("matematika") > 0) {
+                        mathFn = canonicalMathFunc(mem->member);
+                    }
+                }
+            }
+
+            if (mathFn.empty()) return;
+
+            if (mathFn == "korijen" && call->args.size() == 1) {
+                double x = 0.0;
+                if (getDoubleLiteral(call->args[0].get(), x) && x >= 0.0) {
+                    double r = std::sqrt(x);
+                    if (std::isfinite(r)) expr = makeFloatLit(r, loc);
+                }
+            } else if (mathFn == "stepen" && call->args.size() == 2) {
+                double a = 0.0, b = 0.0;
+                if (getDoubleLiteral(call->args[0].get(), a) && getDoubleLiteral(call->args[1].get(), b)) {
+                    double r = std::pow(a, b);
+                    if (std::isfinite(r)) expr = makeFloatLit(r, loc);
+                }
+            } else if (mathFn == "apsolutno" && call->args.size() == 1) {
+                int64_t iv = 0;
+                double dv = 0.0;
+                if (getIntLiteral(call->args[0].get(), iv) && iv != std::numeric_limits<int64_t>::min()) {
+                    expr = makeIntLit(std::llabs(iv), loc);
+                } else if (dynamic_cast<FloatLiteralExpr*>(call->args[0].get()) &&
+                           getDoubleLiteral(call->args[0].get(), dv)) {
+                    expr = makeFloatLit(std::fabs(dv), loc);
+                }
+            } else if ((mathFn == "minimum" || mathFn == "maksimum") && call->args.size() == 2) {
+                int64_t ia = 0, ib = 0;
+                double da = 0.0, db = 0.0;
+                if (getIntLiteral(call->args[0].get(), ia) && getIntLiteral(call->args[1].get(), ib)) {
+                    expr = makeIntLit(mathFn == "minimum" ? std::min(ia, ib) : std::max(ia, ib), loc);
+                } else if (getDoubleLiteral(call->args[0].get(), da) && getDoubleLiteral(call->args[1].get(), db)) {
+                    expr = makeFloatLit(mathFn == "minimum" ? std::min(da, db) : std::max(da, db), loc);
+                }
+            }
+            return;
+        }
+
+        if (auto* mem = dynamic_cast<MemberAccessExpr*>(expr.get())) {
+            optimizeExpr(mem->object, false);
+        } else if (auto* idx = dynamic_cast<IndexExpr*>(expr.get())) {
+            optimizeExpr(idx->object, false);
+            optimizeExpr(idx->index, false);
+        } else if (auto* list = dynamic_cast<ListLiteralExpr*>(expr.get())) {
+            for (auto& el : list->elements) optimizeExpr(el, false);
+        } else if (auto* dict = dynamic_cast<DictLiteralExpr*>(expr.get())) {
+            for (auto& kv : dict->entries) {
+                optimizeExpr(kv.first, false);
+                optimizeExpr(kv.second, false);
+            }
+        }
+    }
+};
+
+} // namespace
 
 Parser::Parser(std::vector<Token> tokens, std::string filename, DiagnosticEngine& diagnostics)
     : tokens_(std::move(tokens)), filename_(std::move(filename)), diagnostics_(diagnostics) {}
@@ -145,6 +554,8 @@ Program Parser::parseProgram() {
         }
         skipNewlines();
     }
+    AstConstantOptimizer optimizer;
+    optimizer.run(program);
     return program;
 }
 
@@ -506,6 +917,9 @@ StmtPtr Parser::parseThrowStmt() {
 StmtPtr Parser::parseImportStmt() {
     auto stmt = std::make_unique<ImportStmt>();
     stmt->location = advance().location; // koristi
+    if (peek().lexeme == "se" && isMemberNameToken(peek(1).type)) {
+        advance(); // optional 'se' in `koristi se <modul>`
+    }
     if (isMemberNameToken(peek().type)) {
         stmt->moduleName = advance().lexeme;
     } else {

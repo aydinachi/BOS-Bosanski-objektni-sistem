@@ -1,7 +1,7 @@
 {
   "name": "bos-lang",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "BOS (Bosanski objektni sistem) — Bosnian programming language, C++17 compiler, bytecode VM, and BOS Studio IDE",
   "type": "module",
   "scripts": {

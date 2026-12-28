@@ -1,65 +1,75 @@
-# BOS Compiler Architecture & Developer Guide
+# Arhitektura BOS kompajlera i vodič za programere
 
-## Directory Layout
+## Struktura direktorija
 
 ```
 compiler/
-  diagnostics/   # SourceLocation, Diagnostic, DiagnosticEngine (Bosnian diagnostics)
-  lexer/         # UTF-8 decoder, Token definitions, Bosnian keyword table, Lexer
-  types/         # Static Type hierarchy (primitives, generics, zapis, klasa, functions)
-  ast/           # Abstract Syntax Tree nodes & AST pretty-printer
-  parser/        # Recursive-descent parser with operator precedence & recovery
-  semantic/      # Lexical SymbolTable, Static Type Checker, Visibility/Inheritance Checker
-  ir/            # BOS IR opcodes, BytecodeModule, Disassembler, AST->IR Code Generator
-  runtime/       # Tagged runtime Value system & Standard Library (matematika, tekst, kolekcije, datoteke)
-  backend/       # BOS Stack Bytecode Virtual Machine & .bosb Binary Serializer/Loader
-  cli/           # Command-line interface (`bos pokreni|prevedi|provjeri|verzija|pomoc`)
-tests/           # C++17 automated unit & integration test suite + .bos test programs
-examples/        # Example .bos programs demonstrating all language features
-docs/            # Language specification & architecture documentation
+  diagnostics/   # SourceLocation, Diagnostic, DiagnosticEngine (poruke grešaka na bosanskom)
+  lexer/         # UTF-8 dekoder, definicije tokena, tabela bosanskih ključnih riječi, Lekser
+  types/         # Statička hijerarhija tipova (primitivni, generički, zapis, klasa, funkcije)
+  ast/           # Čvorovi apstraktnog sintaksnog stabla (AST) i ispisivač AST-a
+  parser/        # Rekurzivni parser sa prioritetom operatora i optimizatorom konstantnih izraza
+  modules/       # Razrješivač korisničkih .bos modula (deduplikacija i detekcija kružnog uvoza)
+  semantic/      # Leksička tabela simbola, statička provjera tipova, vidljivosti i nasljeđivanja
+  ir/            # BOS IR opkodovi (uključujući MATH_SQRT/MATH_POW/MATH_ABS), disasembler i AST→IR generator
+  runtime/       # Runtime sistem vrijednosti i standardna biblioteka (matematika, tekst, kolekcije, datoteke)
+  backend/       # BOS bajtkod virtuelna mašina (VM) i .bosb binarni format za zapis/učitavanje
+  cli/           # Komandna linija (`bos pokreni|prevedi|provjeri|verzija|pomoc`) sa UTF-8 podrškom za Windows/Linux
+tests/           # C++17 automatski jedinični i integracijski testovi (27 testova)
+examples/        # Primjeri .bos programa koji demonstriraju sve mogućnosti jezika (uključujući module)
+docs/            # Specifikacija jezika i dokumentacija arhitekture na bosanskom jeziku
 ```
 
-## Compilation Pipeline
+## Tok kompilacije
 
 ```
-.bos source (UTF-8)
-  -> Lexer (compiler/lexer)
-  -> Parser (compiler/parser) -> AST (compiler/ast)
-  -> Semantic Analyzer & Type Checker (compiler/semantic, compiler/types)
-  -> IR Bytecode Generator (compiler/ir) -> BytecodeModule
-  -> [prevedi] Binary Bytecode Writer (compiler/backend/bytecode_format) -> .bosb file
-  -> [pokreni] Bytecode Virtual Machine (compiler/backend/vm) + Runtime Stdlib (compiler/runtime)
+.bos izvorni kod (UTF-8)
+  -> Lekser (compiler/lexer)
+  -> Parser + Constant Folding optimizator (compiler/parser) -> AST (compiler/ast)
+  -> Razrješivač vlastitih .bos modula (compiler/modules)
+  -> Semantički analizator i provjera tipova (compiler/semantic, compiler/types)
+  -> Generator IR bajtkoda (compiler/ir) -> BytecodeModule
+  -> [prevedi] Samostalni binarni .bosb zapisivač (compiler/backend/bytecode_format)
+  -> [pokreni] Bajtkod VM (compiler/backend/vm) + Standardna biblioteka (compiler/runtime)
 ```
 
-## Building from Source
+## Gradnja iz izvornog koda
 
-Requirements: `g++` (GCC 10+ or Clang 11+ with C++17 support) and `make`.
+Preduslovi: `g++` (GCC 10+ ili Clang 11+ sa C++17 podrškom) i `make` (ili `build.bat` na Windowsu / `build.sh` na Linuxu/macOS-u).
 
 ```bash
-# Build the BOS compiler & CLI binary (bin/bos)
+# Gradnja BOS kompajlera i CLI alata (bin/bos)
 make
 
-# Build and run the full automated test suite (bin/bos_tests)
+# Gradnja i pokretanje svih automatskih testova (bin/bos_tests)
 make test
 
-# Clean build artifacts
+# Čišćenje privremenih datoteka gradnje
 make clean
 ```
 
-## CLI Usage
+Na Windowsu (bez `make` komande):
 
-```bash
-./bin/bos pokreni examples/dobrodosli.bos       # Compile to bytecode and execute on BOS VM
-./bin/bos prevedi examples/dobrodosli.bos       # Compile to binary bytecode (.bosb)
-./bin/bos pokreni examples/dobrodosli.bosb      # Execute a compiled .bosb bytecode binary
-./bin/bos provjeri examples/dobrodosli.bos      # Run lexical, syntax, and semantic checks only
-./bin/bos verzija                               # Print compiler version and backend info
-./bin/bos pomoc                                 # Show CLI help in Bosnian
+```bat
+.\build.bat
+.\build.bat test
 ```
 
-### Inspection Flags
-- `--tokens`: Dump lexer token stream
-- `--ast`: Dump Abstract Syntax Tree
-- `--ir`: Dump disassembled BOS bytecode IR
-- `--json`: Output structured JSON (diagnostics, stdout, tokens, AST, IR, timings) for IDE integration
-- `--sandbox-dir <dir>`: Confine `datoteke` module I/O operations to a specific directory
+## Korištenje CLI alata
+
+```bash
+./bin/bos pokreni examples/dobrodosli.bos       # Kompajlira u bajtkod i izvršava na BOS VM-u
+./bin/bos prevedi examples/dobrodosli.bos       # Prevodi u binarni bajtkod (.bosb)
+./bin/bos pokreni examples/dobrodosli.bosb      # Pokreće prethodno prevedenu .bosb datoteku
+./bin/bos provjeri examples/dobrodosli.bos      # Vrši samo leksičku, sintaksnu i semantičku provjeru
+./bin/bos verzija                               # Prikazuje verziju kompajlera i informacije o backendu
+./bin/bos pomoc                                 # Prikazuje uputstvo za komande na bosanskom jeziku
+```
+
+### Opcije za inspekciju kompajlera
+- `--tokens`: Prikazuje tok tokena leksera
+- `--ast`: Prikazuje apstraktno sintaksno stablo (AST) nakon optimizacije u parseru
+- `--ir`: Prikazuje generisani BOS bajtkod IR
+- `--json`: Vraća strukturirani JSON izlaz (dijagnostike, stdout, tokeni, AST, IR, vrijeme izvršavanja) za IDE integraciju
+- `--module-dir <dir>`: Dodatni direktorij za pretragu korisničkih `.bos` modula kod naredbe `koristi`
+- `--sandbox-dir <dir>`: Ograničava I/O operacije modula `datoteke` na zadani radni direktorij

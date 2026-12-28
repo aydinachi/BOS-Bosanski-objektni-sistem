@@ -843,6 +843,7 @@ export default function App() {
               <button
                 type="button"
                 disabled={downloadingProject}
+                title="Preuzmi kompletan lokalni BOS Studio IDE + C++17 kompajler za Windows, Linux i macOS (.zip)"
                 onClick={async () => {
                   setDownloadingProject(true);
                   setFileError(null);
@@ -856,14 +857,14 @@ export default function App() {
                     setDownloadingProject(false);
                   }
                 }}
-                className="w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded border border-slate-700/80 bg-[#0B0F17] text-slate-200 hover:border-amber-500/60 hover:text-amber-300 disabled:opacity-60 transition-colors cursor-pointer"
+                className="w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded border border-slate-700/80 bg-[#0B0F17] text-slate-200 hover:border-amber-500/60 hover:text-amber-300 disabled:opacity-60 transition-colors cursor-pointer whitespace-nowrap"
               >
                 {downloadingProject ? (
-                  <Loader2 className="w-3.5 h-3.5 text-amber-400 animate-spin" />
+                  <Loader2 className="w-3.5 h-3.5 text-amber-400 animate-spin shrink-0" />
                 ) : (
-                  <Package className="w-3.5 h-3.5 text-amber-400" />
+                  <Package className="w-3.5 h-3.5 text-amber-400 shrink-0" />
                 )}
-                <span>{downloadingProject ? 'Pakovanje...' : 'Preuzmi projekat (.zip)'}</span>
+                <span>{downloadingProject ? 'Pakovanje...' : 'Preuzmi lokalni IDE (.zip)'}</span>
               </button>
               <button
                 type="button"

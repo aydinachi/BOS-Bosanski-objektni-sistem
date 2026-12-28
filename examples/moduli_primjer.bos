@@ -1,0 +1,20 @@
+// Primjer uvoza vlastitog .bos modula (BOS v0.2)
+koristi pomocne_funkcije
+koristi tekst
+
+ispisi "=== Uvoz vlastitih .bos modula ==="
+
+neka korpa kao lista<Stavka> = [
+    Stavka("Knjiga o kompajlerima", 45.0, 1),
+    Stavka("Bilježnica A4", 4.5, 4),
+    Stavka("Čaj od kamilice", 3.5, 2)
+]
+
+ispisi tekst.veliko("stavke na računu:")
+za svaki s u korpa {
+    ispisi " - " + s.naziv + " (" + s.kolicina + "x) = " + formatirajIznos(s.cijena * s.kolicina)
+}
+
+neka ukupno = izracunajUkupno(korpa, PODRAZUMIJEVANI_POPUST)
+ispisi "Ukupno sa popustom (" + (PODRAZUMIJEVANI_POPUST * 100.0) + "%): " + formatirajIznos(ukupno)
+ispisi "Hipotenuza (3, 4) iz modula: " + hipotenuza(3.0, 4.0)

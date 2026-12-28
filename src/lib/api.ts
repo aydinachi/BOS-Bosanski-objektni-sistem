@@ -257,9 +257,9 @@ export async function downloadProjectZip(): Promise<void> {
   const res = await fetch('/api/project/download?format=base64');
   const data = await res.json();
   if (!res.ok || !data?.ok || typeof data.zipBase64 !== 'string') {
-    throw new Error(data?.error || 'Greška pri preuzimanju ZIP arhive projekta.');
+    throw new Error(data?.error || 'Greška pri preuzimanju ZIP arhive lokalnog IDE-a.');
   }
-  downloadBase64File(data.zipBase64, data.filename || 'bos-projekat.zip', 'application/zip');
+  downloadBase64File(data.zipBase64, data.filename || 'bos-lokalni-ide.zip', 'application/zip');
 }
 
 export async function downloadVsCodeVsix(): Promise<void> {
