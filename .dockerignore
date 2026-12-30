@@ -1,0 +1,11 @@
+node_modules
+dist
+build
+bin
+workspace
+.git
+.github
+*.bosb
+.env
+.env.*
+!.env.example

@@ -1,0 +1,10 @@
+services:
+  - type: web
+    name: bos-studio
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/version
+    envVars:
+      - key: NODE_ENV
+        value: production
